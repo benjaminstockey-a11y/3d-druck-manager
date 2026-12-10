@@ -57,6 +57,7 @@ namespace DruckManager
                     try { bib.Abgleichen(); bib.Speichern(); } catch (Exception) { }
                     bib.Starten();
                     try { fenster.BeginInvoke(new Action(() => bib.UeberwachungAn())); } catch (Exception) { bib.UeberwachungAn(); }
+                    try { bib.BibliothekBeobachten(); } catch (Exception) { }
                     bib.DownloadsJetztPruefen();
                 });
                 t.IsBackground = true;

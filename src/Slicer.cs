@@ -366,6 +366,47 @@ namespace DruckManager
             return ziel;
         }
 
+        // Gewicht/Zeit einer geslicten Datei (.3mf mit slice_info oder .gcode) und wie oft welches Objekt auf der Platte liegt
+        public static bool LeseSliceErgebnis(string pfad, out double gramm, out double sek, out Dictionary<string, int> objekte)
+        {
+            gramm = 0; sek = 0; objekte = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            string ext = Path.GetExtension(pfad).ToLowerInvariant();
+            if (ext == ".3mf")
+            {
+                using (var z = ZipFile.OpenRead(pfad))
+                {
+                    var en = z.Entries.FirstOrDefault(x => x.FullName.Replace('\\', '/').Equals("Metadata/slice_info.config", StringComparison.OrdinalIgnoreCase));
+                    if (en == null) return false;
+                    var xs = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Ignore, XmlResolver = null };
+                    using (var st = en.Open())
+                    using (var x = System.Xml.XmlReader.Create(st, xs))
+                        while (x.Read())
+                        {
+                            if (x.NodeType != System.Xml.XmlNodeType.Element) continue;
+                            if (x.LocalName == "metadata")
+                            {
+                                string k = x.GetAttribute("key"), v = x.GetAttribute("value");
+                                double d; double.TryParse(v, NumberStyles.Float, IC, out d);
+                                if (k == "prediction") sek += d; else if (k == "weight") gramm += d;
+                            }
+                            else if (x.LocalName == "object")
+                            {
+                                string n = x.GetAttribute("name"); string sk = x.GetAttribute("skipped");
+                                if (string.IsNullOrEmpty(n) || sk == "true") continue;
+                                int c; objekte[n] = objekte.TryGetValue(n, out c) ? c + 1 : 1;
+                            }
+                        }
+                }
+                return gramm > 0;
+            }
+            if (ext == ".gcode" || ext == ".gco")
+            {
+                using (var r = new StreamReader(pfad, Encoding.UTF8)) Kosten.GcodeInfo(r, out gramm, out sek);
+                return gramm > 0;
+            }
+            return false;
+        }
+
         static string F(double v) { return v.ToString("0.######", IC); }
         static string Xml(string s) { return System.Security.SecurityElement.Escape(s ?? ""); }
         static string Uuid(int a, int b) { return string.Format("{0:x8}-{1:x4}-4000-8000-{2:x12}", a, b, (long)a * 1000 + b); }

@@ -645,6 +645,137 @@ namespace DruckManager
             return e;
         }
 
+        // ================================================================ Rueckmeldung aus dem Slicer
+        // Welche Sammlungs-Dateien stecken in welcher Datei im Ordner _Slicer?
+        static string ZuordnungDatei { get { return Path.Combine(DatenOrdner, "slicer-zuordnung.json"); } }
+        Dictionary<string, List<string>> zuordnung;
+        Dictionary<string, List<string>> Zuordnung
+        {
+            get
+            {
+                if (zuordnung == null)
+                {
+                    try { zuordnung = File.Exists(ZuordnungDatei) ? Js().Deserialize<Dictionary<string, List<string>>>(File.ReadAllText(ZuordnungDatei, Encoding.UTF8)) : null; } catch (Exception) { zuordnung = null; }
+                    if (zuordnung == null) zuordnung = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                    else zuordnung = new Dictionary<string, List<string>>(zuordnung, StringComparer.OrdinalIgnoreCase);
+                }
+                return zuordnung;
+            }
+        }
+        public void MerkeSlicerDatei(string slicerDatei, IEnumerable<Eintrag> quellen)
+        {
+            lock (Sperre)
+            {
+                Zuordnung[Path.GetFileName(slicerDatei)] = quellen.Select(e => e.Datei).ToList();
+                try { File.WriteAllText(ZuordnungDatei, Js().Serialize(Zuordnung), Encoding.UTF8); } catch (Exception) { }
+            }
+        }
+
+        FileSystemWatcher bibWaechter;
+        readonly Dictionary<string, DateTime> geaenderteDateien = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        System.Threading.Timer bibTimer;
+
+        public void BibliothekBeobachten()
+        {
+            if (bibWaechter != null) { bibWaechter.EnableRaisingEvents = false; bibWaechter.Dispose(); bibWaechter = null; }
+            if (!Directory.Exists(Einst.Bibliothek)) return;
+            bibWaechter = new FileSystemWatcher(Einst.Bibliothek);
+            bibWaechter.IncludeSubdirectories = true;
+            bibWaechter.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size;
+            FileSystemEventHandler h = (s, a) => { if (Analyse.IstEndung3D(a.FullPath)) lock (geaenderteDateien) geaenderteDateien[a.FullPath] = DateTime.Now; };
+            bibWaechter.Changed += h; bibWaechter.Created += h;
+            bibWaechter.Renamed += (s, a) => { if (Analyse.IstEndung3D(a.FullPath)) lock (geaenderteDateien) geaenderteDateien[a.FullPath] = DateTime.Now; };
+            bibWaechter.EnableRaisingEvents = true;
+            if (bibTimer == null) bibTimer = new System.Threading.Timer(_ => PruefeGeaenderte(), null, 3000, 3000);
+        }
+
+        void PruefeGeaenderte()
+        {
+            var fertig = new List<string>();
+            lock (geaenderteDateien)
+                foreach (var kv in geaenderteDateien.ToList())
+                {
+                    if ((DateTime.Now - kv.Value).TotalSeconds < 4) continue;
+                    try { using (File.Open(kv.Key, FileMode.Open, FileAccess.Read, FileShare.Read)) { } }
+                    catch (FileNotFoundException) { geaenderteDateien.Remove(kv.Key); continue; }
+                    catch (Exception) { continue; }   // Slicer schreibt noch
+                    fertig.Add(kv.Key); geaenderteDateien.Remove(kv.Key);
+                }
+            foreach (string f in fertig)
+            {
+                try { DateiGeaendert(f); } catch (Exception ex) { Melde("Fehler beim Auslesen von " + Path.GetFileName(f) + ": " + ex.Message); }
+            }
+        }
+
+        void DateiGeaendert(string voll)
+        {
+            string root = Einst.Bibliothek.TrimEnd('\\') + "\\";
+            if (!voll.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return;
+            string rel = voll.Substring(root.Length);
+            if (rel.StartsWith("_Slicer\\", StringComparison.OrdinalIgnoreCase)) { SlicerErgebnis(voll); return; }
+            if (Ausgeschlossen(rel)) return;
+            // eine Datei der Sammlung wurde gespeichert (z. B. im Slicer geslict und gespeichert) -> neu auswerten
+            Eintrag e;
+            lock (Sperre) e = Eintraege.FirstOrDefault(x => string.Equals(x.Datei, rel, StringComparison.OrdinalIgnoreCase));
+            if (e == null || !e.Analysiert) return;
+            long len; try { len = new FileInfo(voll).Length; } catch (Exception) { return; }
+            if (len == e.Laenge) return;   // unverändert
+            Bearbeite(e);
+            Speichern(); Feuer();
+            if (e.Quelle == 1) Melde("Werte vom Slicer übernommen: " + e.Name);
+        }
+
+        // Ergebnis einer geslicten Datei aus _Slicer auf die Originaldateien verteilen
+        void SlicerErgebnis(string voll)
+        {
+            double g, sek; Dictionary<string, int> objekte;
+            if (!Slicer.LeseSliceErgebnis(voll, out g, out sek, out objekte) || g <= 0) return;
+            string name = Path.GetFileName(voll);
+            List<string> quellen = null;
+            lock (Sperre)
+            {
+                if (!Zuordnung.TryGetValue(name, out quellen))
+                {
+                    // G-Code heisst oft wie das Projekt, z. B. "Name_plate_1.gcode" oder "Name.gcode"
+                    string basis = Path.GetFileNameWithoutExtension(name).ToLowerInvariant();
+                    foreach (var kv in Zuordnung)
+                    {
+                        string k = Path.GetFileNameWithoutExtension(kv.Key).ToLowerInvariant();
+                        if (basis.StartsWith(k) || basis.StartsWith(k.Replace(' ', '_'))) { quellen = kv.Value; break; }
+                    }
+                }
+            }
+            if (quellen == null || quellen.Count == 0) return;
+            List<Eintrag> l;
+            lock (Sperre) l = Eintraege.Where(e => quellen.Contains(e.Datei, StringComparer.OrdinalIgnoreCase)).ToList();
+            if (l.Count == 0) return;
+            // Anteil je Datei: geschaetztes Gewicht x Anzahl auf der Platte
+            var anzahl = new Dictionary<Eintrag, int>();
+            double summe = 0;
+            foreach (var e in l)
+            {
+                int k = 1;
+                if (objekte != null && objekte.Count > 0)
+                {
+                    int n; k = objekte.TryGetValue(e.Name, out n) ? n : (l.Count == 1 ? Math.Max(1, objekte.Values.Sum()) : 1);
+                }
+                anzahl[e] = k;
+                summe += Math.Max(0.1, e.Gramm) * k;
+            }
+            lock (Sperre)
+                foreach (var e in l)
+                {
+                    double anteil = Math.Max(0.1, e.Gramm) * anzahl[e] / summe;
+                    e.Gramm = Math.Round(g * anteil / anzahl[e], 2);
+                    e.Sekunden = Math.Round(sek * anteil / anzahl[e]);
+                    e.Quelle = 1;
+                }
+            Speichern(); Feuer();
+            Melde("Werte vom Slicer übernommen (" + name + "): " + string.Join(", ", l.Select(e => e.Name)));
+            var h2 = SlicerWerte; if (h2 != null) h2(l);
+        }
+        public event Action<List<Eintrag>> SlicerWerte;
+
         // ---------------- Bearbeiten durch den Benutzer
         public void SetzeProjekt(IEnumerable<Eintrag> l, string projekt)
         {

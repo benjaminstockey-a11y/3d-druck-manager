@@ -51,6 +51,11 @@ namespace DruckManager
             bib.Geaendert += () => { geaendert = true; };
             bib.Status += s => { statusText = s; };
             bib.Neu += (e, h) => BeginInvokeSicher(() => NeueDateiMeldung(e, h));
+            bib.SlicerWerte += l => BeginInvokeSicher(() =>
+            {
+                if (aktuell != null && l.Contains(aktuell)) ZeigeDetails(aktuell, true);
+                tray.ShowBalloonTip(5000, "Preis aktualisiert", "Echte Werte vom Slicer übernommen:\n" + string.Join(", ", l.Select(x => x.Name)), ToolTipIcon.Info);
+            });
             uiTimer = new Timer { Interval = 700 };
             uiTimer.Tick += (s, a) =>
             {
@@ -516,8 +521,9 @@ namespace DruckManager
                 {
                     string hinweis;
                     string datei = Slicer.BaueProjekt(bib, l, profil, stuetzen, titel, out hinweis);
+                    bib.MerkeSlicerDatei(datei, l);
                     Slicer.Oeffne(bib.Einst, new[] { datei });
-                    BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = "Geöffnet mit Profil „" + profil.Name + "“" + (stuetzen ? " + Stützen" : "") + ". " + hinweis; });
+                    BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = "Geöffnet mit Profil „" + profil.Name + "“" + (stuetzen ? " + Stützen" : "") + ". Nach dem Slicen im Slicer speichern (Strg+S) – dann kommen die echten Werte hierher. " + hinweis; });
                 }
                 catch (Exception ex) { BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = ""; Fehler(ex); }); }
             });
@@ -533,8 +539,9 @@ namespace DruckManager
                 {
                     string hinweis;
                     string datei = Slicer.ProfilIn3mf(bib, e, profil, stuetzen, out hinweis);
+                    bib.MerkeSlicerDatei(datei, new[] { e });
                     Slicer.Oeffne(bib.Einst, new[] { datei });
-                    BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = "Geöffnet mit Farben und Profil „" + profil.Name + "“. " + hinweis; });
+                    BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = "Geöffnet mit Farben und Profil „" + profil.Name + "“. Nach dem Slicen speichern (Strg+S) – dann kommen die echten Werte hierher. " + hinweis; });
                 }
                 catch (Exception ex) { BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = ""; Fehler(ex); }); }
             });
@@ -601,6 +608,7 @@ namespace DruckManager
                 {
                     bib.SpeichereEinst();
                     bib.UeberwachungAn();
+                    bib.BibliothekBeobachten();
                     bildIndex.Clear(); bildAngefragt.Clear(); bilder.Images.Clear(); bilder.Images.Add(LeerBild());
                     var t = new System.Threading.Thread(() => { bib.Abgleichen(); bib.Speichern(); BeginInvokeSicher(Aktualisieren); bib.Anstossen(); });
                     t.IsBackground = true; t.Start();
