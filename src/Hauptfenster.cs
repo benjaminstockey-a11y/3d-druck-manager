@@ -1,0 +1,665 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace DruckManager
+{
+    public class Hauptfenster : Form
+    {
+        readonly Bibliothek bib;
+        readonly bool startVersteckt;
+        bool wirklichBeenden;
+
+        // Farben
+        static readonly Color Dunkel = Color.FromArgb(31, 59, 90);
+        static readonly Color Hell = Color.FromArgb(243, 244, 246);
+        static readonly Color Gruen = Color.FromArgb(20, 99, 47);
+        static readonly Color Orange = Color.FromArgb(160, 100, 0);
+
+        ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
+        ListBox projektListe; ListView liste; ImageList bilder;
+        Panel details; PictureBox grossBild; Label lName, lProjekt, lWerte, lKosten, lKostenW, lVerkauf, lVerkaufTitel, lGrund, lQuelle;
+        ComboBox cbProfil; CheckBox chkStuetzen; NumericUpDown nStueck; Label lStueck, lProjektPreis; bool stueckSetzen; Button bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben;
+        NotifyIcon tray;
+
+        List<Eintrag> sichtbar = new List<Eintrag>();
+        readonly Dictionary<string, int> bildIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        Eintrag aktuell;
+        Eintrag letzteMeldung;
+        volatile bool geaendert;
+        volatile string statusText;
+        Timer uiTimer;
+        string letzteProjektSignatur = "";
+        const string ALLE = "★ Alle Dateien", NEU = "★ Neu (letzte 7 Tage)";
+
+        public Hauptfenster(Bibliothek b, bool versteckt)
+        {
+            bib = b; startVersteckt = versteckt;
+            Text = "3D-Druck-Manager";
+            Icon = Programm.AppIcon();
+            Width = 1400; Height = 880; MinimumSize = new Size(1000, 600);
+            StartPosition = FormStartPosition.CenterScreen;
+            Font = new Font("Segoe UI", 9.5f);
+            BackColor = Hell;
+            Baue();
+            // Hintergrund-Meldungen nur gesammelt uebernehmen, damit die Oberflaeche flüssig bleibt
+            bib.Geaendert += () => { geaendert = true; };
+            bib.Status += s => { statusText = s; };
+            bib.Neu += (e, h) => BeginInvokeSicher(() => NeueDateiMeldung(e, h));
+            uiTimer = new Timer { Interval = 700 };
+            uiTimer.Tick += (s, a) =>
+            {
+                string st = statusText;
+                if (st != null && st != statusLabel.Text) statusLabel.Text = st;
+                if (geaendert) { geaendert = false; Aktualisieren(); }
+                else if (bildNeu && Visible) { bildNeu = false; liste.Invalidate(); }
+            };
+            uiTimer.Start();
+            // Updates: 1 Minute nach dem Start, danach alle 6 Stunden
+            var updTimer = new Timer { Interval = 60000 };
+            updTimer.Tick += (s, a) => { updTimer.Interval = 6 * 3600 * 1000; UpdateSuchen(false); };
+            updTimer.Start();
+        }
+
+        void BeginInvokeSicher(Action a)
+        {
+            try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch (Exception) { }
+        }
+
+        protected override void SetVisibleCore(bool value)
+        {
+            if (startVersteckt && !IsHandleCreated) { CreateHandle(); value = false; }
+            base.SetVisibleCore(value);
+        }
+
+        // ------------------------------------------------------------ Aufbau
+        void Baue()
+        {
+            // Werkzeugleiste
+            leiste = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, BackColor = Dunkel, ForeColor = Color.White, Padding = new Padding(8, 6, 8, 6), RenderMode = ToolStripRenderMode.System };
+            var titel = new ToolStripLabel("3D-Druck-Manager") { Font = new Font("Segoe UI Semibold", 13f), ForeColor = Color.White, Margin = new Padding(0, 0, 18, 0) };
+            suche = new ToolStripTextBox { Width = 280, AutoSize = false };
+            suche.TextBox.Width = 280;
+            suche.TextChanged += (s, a) => FuelleListe();
+            sortierung = new ToolStripComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+            sortierung.Items.AddRange(new object[] { "Neueste zuerst", "Name", "Verkaufspreis", "Druckzeit", "Gewicht" });
+            sortierung.SelectedIndex = 0;
+            sortierung.SelectedIndexChanged += (s, a) => FuelleListe();
+            var bDownloads = Knopf("⟳ Downloads prüfen", (s, a) => { int n = bib.DownloadsJetztPruefen(); statusLabel.Text = n == 0 ? "Keine neuen 3D-Dateien in Downloads" : n + " Datei(en) werden übernommen …"; });
+            var bSammlung = Knopf("📁 Sammlung öffnen", (s, a) => Process.Start("explorer.exe", "\"" + bib.Einst.Bibliothek + "\""));
+            var bEinst = Knopf("⚙ Einstellungen", (s, a) => EinstellungenZeigen());
+            statusLabel = new ToolStripLabel("") { Alignment = ToolStripItemAlignment.Right, ForeColor = Color.FromArgb(205, 216, 228) };
+            bUpdate = Knopf("⬆ Update installieren", (s, a) => UpdateInstallieren());
+            bUpdate.BackColor = Color.FromArgb(46, 140, 70); bUpdate.Visible = false;
+            leiste.Items.AddRange(new ToolStripItem[] { titel, new ToolStripLabel("Suchen:") { ForeColor = Color.White }, suche, new ToolStripLabel("  Sortieren:") { ForeColor = Color.White }, sortierung,
+                new ToolStripSeparator(), bDownloads, bSammlung, bEinst, bUpdate, statusLabel });
+
+            // links: Projekte
+            projektListe = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, Font = new Font("Segoe UI", 10f) };
+            projektListe.SelectedIndexChanged += (s, a) => FuelleListe();
+            var pm = new ContextMenuStrip();
+            pm.Items.Add("Projekt umbenennen …", null, (s, a) => ProjektUmbenennen());
+            pm.Items.Add("Ganzes Projekt mit Profil im Slicer öffnen", null, (s, a) => ProjektMitProfil(null));
+            projektListe.ContextMenuStrip = pm;
+            var linksTitel = new Label { Text = "Projekte", Dock = DockStyle.Top, Height = 30, Font = new Font("Segoe UI Semibold", 10.5f), Padding = new Padding(8, 6, 0, 0), BackColor = Color.FromArgb(231, 235, 240) };
+            var links = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+            links.Controls.Add(projektListe); links.Controls.Add(linksTitel);
+
+            // Mitte: Dateien mit Vorschaubildern
+            bilder = new ImageList { ImageSize = new Size(128, 128), ColorDepth = ColorDepth.Depth32Bit };
+            bilder.Images.Add(LeerBild());
+            liste = new ListView { Dock = DockStyle.Fill, View = View.LargeIcon, LargeImageList = bilder, VirtualMode = true, BorderStyle = BorderStyle.None, BackColor = Color.White, MultiSelect = true, HideSelection = false };
+            liste.RetrieveVirtualItem += Liste_RetrieveVirtualItem;
+            liste.SelectedIndexChanged += (s, a) => AuswahlGeaendert();
+            liste.VirtualItemsSelectionRangeChanged += (s, a) => AuswahlGeaendert();
+            liste.DoubleClick += (s, a) => OeffneOriginal();
+            var lm = new ContextMenuStrip();
+            lm.Items.Add("Im Slicer öffnen (wie die Datei ist)", null, (s, a) => OeffneOriginal());
+            lm.Items.Add("Mit Profil im Slicer öffnen", null, (s, a) => MitProfil(Auswahl()));
+            lm.Items.Add(new ToolStripSeparator());
+            lm.Items.Add("In anderes Projekt verschieben …", null, (s, a) => Verschieben());
+            lm.Items.Add("Neues Projekt aus Auswahl …", null, (s, a) => NeuesProjekt());
+            lm.Items.Add(new ToolStripSeparator());
+            lm.Items.Add("Neu auswerten (Bild, Gewicht, Zeit)", null, (s, a) => { foreach (var e in Auswahl()) { bildIndexEntfernen(e); bib.NeuAuswerten(e); } });
+            lm.Items.Add("Im Ordner zeigen", null, (s, a) => ImOrdner());
+            liste.ContextMenuStrip = lm;
+
+            // rechts: Details
+            details = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(14), AutoScroll = true };
+            BaueDetails();
+
+            var splitRechts = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel2, SplitterWidth = 5, BackColor = Hell };
+            splitRechts.Panel1.Controls.Add(liste);
+            splitRechts.Panel2.Controls.Add(details);
+            var splitLinks = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 5, BackColor = Hell };
+            splitLinks.Panel1.Controls.Add(links);
+            splitLinks.Panel2.Controls.Add(splitRechts);
+            Controls.Add(splitLinks);
+            Controls.Add(leiste);
+            Load += (s, a) =>
+            {
+                splitLinks.SplitterDistance = 260;
+                splitRechts.SplitterDistance = Math.Max(300, splitRechts.Width - 380);
+                Aktualisieren();
+            };
+
+            // Tray
+            tray = new NotifyIcon { Icon = Programm.AppIcon(), Text = "3D-Druck-Manager", Visible = true };
+            var tm = new ContextMenuStrip();
+            tm.Items.Add("Öffnen", null, (s, a) => Zeigen());
+            tm.Items.Add("Downloads jetzt prüfen", null, (s, a) => bib.DownloadsJetztPruefen());
+            tm.Items.Add(new ToolStripSeparator());
+            tm.Items.Add("Beenden", null, (s, a) => { wirklichBeenden = true; Close(); });
+            tray.ContextMenuStrip = tm;
+            tray.DoubleClick += (s, a) => Zeigen();
+            tray.BalloonTipClicked += (s, a) => { Zeigen(); if (letzteMeldung != null) Zeige(letzteMeldung); };
+        }
+
+        ToolStripButton Knopf(string text, EventHandler h)
+        {
+            var k = new ToolStripButton(text) { ForeColor = Color.White, Margin = new Padding(4, 0, 4, 0) };
+            k.Click += h; return k;
+        }
+
+        Label Lab(int y, float size, FontStyle st, Color c, int h)
+        {
+            var l = new Label { Left = 14, Top = y, Width = 340, Height = h, Font = new Font("Segoe UI", size, st), ForeColor = c, AutoSize = false };
+            details.Controls.Add(l); return l;
+        }
+        Button Btn(string t, int y, EventHandler h, bool haupt)
+        {
+            var b = new Button { Text = t, Left = 14, Top = y, Width = 340, Height = 34, FlatStyle = FlatStyle.Flat, BackColor = haupt ? Dunkel : Color.FromArgb(231, 235, 240), ForeColor = haupt ? Color.White : Color.Black, Cursor = Cursors.Hand };
+            b.FlatAppearance.BorderSize = 0;
+            b.Click += h; details.Controls.Add(b); return b;
+        }
+
+        void BaueDetails()
+        {
+            grossBild = new PictureBox { Left = 14, Top = 6, Width = 340, Height = 190, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(245, 245, 247) };
+            details.Controls.Add(grossBild);
+            lName = Lab(202, 11.5f, FontStyle.Bold, Color.Black, 42);
+            lProjekt = Lab(244, 9f, FontStyle.Regular, Color.DimGray, 20);
+            lWerte = Lab(266, 9.5f, FontStyle.Regular, Color.Black, 56);
+            lQuelle = Lab(322, 8.5f, FontStyle.Italic, Orange, 30);
+            lKosten = Lab(354, 9.5f, FontStyle.Regular, Color.Black, 92); lKosten.Width = 230;
+            lKostenW = Lab(354, 9.5f, FontStyle.Regular, Color.Black, 92); lKostenW.Left = 244; lKostenW.Width = 110; lKostenW.TextAlign = ContentAlignment.TopRight;
+            lVerkaufTitel = Lab(448, 9f, FontStyle.Regular, Gruen, 18); lVerkaufTitel.Width = 250;
+            lVerkauf = Lab(466, 20f, FontStyle.Bold, Gruen, 40); lVerkauf.Width = 250;
+            lStueck = Lab(448, 8.5f, FontStyle.Regular, Color.DimGray, 18); lStueck.Left = 270; lStueck.Width = 84; lStueck.Text = "Stück/Druck"; lStueck.TextAlign = ContentAlignment.TopRight;
+            nStueck = new NumericUpDown { Left = 294, Top = 470, Width = 60, Minimum = 1, Maximum = 200, Value = 1, TextAlign = HorizontalAlignment.Right };
+            nStueck.ValueChanged += (s, a) => { if (!stueckSetzen && aktuell != null) ZeigeDetails(aktuell, true); };
+            nStueck.TextChanged += (s, a) => { int v; if (int.TryParse(nStueck.Text, out v) && v >= 1 && v <= 200 && v != nStueck.Value) nStueck.Value = v; };
+            details.Controls.Add(nStueck);
+            lProjektPreis = Lab(508, 9f, FontStyle.Regular, Gruen, 20);
+            var trenn = new Label { Left = 14, Top = 530, Width = 340, Height = 1, BackColor = Color.LightGray }; details.Controls.Add(trenn);
+            var lDruck = Lab(536, 10f, FontStyle.Bold, Dunkel, 22); lDruck.Text = "Drucken";
+            cbProfil = new ComboBox { Left = 14, Top = 560, Width = 340, DropDownStyle = ComboBoxStyle.DropDownList };
+            foreach (var p in Profil.Alle) cbProfil.Items.Add(p.Name);
+            cbProfil.SelectedIndexChanged += (s, a) => { if (cbProfil.SelectedIndex >= 0) lGrund.Text = Profil.Alle[cbProfil.SelectedIndex].Beschreibung + (vorschlagText.Length > 0 ? "\nVorschlag: " + vorschlagText : ""); };
+            details.Controls.Add(cbProfil);
+            chkStuetzen = new CheckBox { Left = 14, Top = 587, Width = 340, Text = "Stützen (Baumstützen automatisch)" };
+            details.Controls.Add(chkStuetzen);
+            lGrund = Lab(612, 8.5f, FontStyle.Regular, Color.DimGray, 60);
+            bProfil = Btn("▶ Mit diesem Profil im Slicer öffnen", 674, (s, a) => MitProfil(Auswahl()), true);
+            bProjekt = Btn("▶ Ganzes Projekt mit Profil öffnen", 712, (s, a) => ProjektMitProfil(aktuell == null ? null : aktuell.Projekt), false);
+            bOeffnen = Btn("Im Slicer öffnen (Datei unverändert)", 750, (s, a) => OeffneOriginal(), false);
+            bVerschieben = Btn("In anderes Projekt verschieben …", 788, (s, a) => Verschieben(), false);
+            bOrdner = Btn("Im Ordner zeigen", 826, (s, a) => ImOrdner(), false);
+            ZeigeDetails(null);
+        }
+        string vorschlagText = "";
+
+        static Bitmap LeerBild()
+        {
+            var b = new Bitmap(128, 128);
+            using (var g = Graphics.FromImage(b)) g.Clear(Color.FromArgb(240, 242, 245));
+            return b;
+        }
+
+        // ------------------------------------------------------------ Daten anzeigen
+        void Aktualisieren()
+        {
+            string alt = projektListe.SelectedItem as string;
+            var projekte = bib.Projekte();
+            Dictionary<string, int> zaehl;
+            int neu;
+            lock (bib.Sperre)
+            {
+                zaehl = bib.Eintraege.GroupBy(e => e.Projekt ?? "", StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+                neu = bib.Eintraege.Count(e => (DateTime.Now - e.Hinzu).TotalDays <= 7);
+                Text = "3D-Druck-Manager – " + bib.Eintraege.Count + " Dateien";
+            }
+            // Projekte mit mehreren Dateien zuerst, danach Einzeldateien
+            var eintraege = new List<string>();
+            foreach (string p in projekte.OrderBy(q => { int c; zaehl.TryGetValue(q, out c); return c > 1 ? 0 : 1; }).ThenBy(q => q, StringComparer.CurrentCultureIgnoreCase))
+            {
+                int n; zaehl.TryGetValue(p, out n);
+                eintraege.Add(n > 1 ? p + "  (" + n + ")" : p);
+            }
+            string sig = neu + "|" + string.Join("\n", eintraege);
+            if (sig == letzteProjektSignatur) { FuelleListe(); return; }
+            letzteProjektSignatur = sig;
+            projektListe.BeginUpdate();
+            projektListe.Items.Clear();
+            projektListe.Items.Add(ALLE);
+            projektListe.Items.Add(NEU + " (" + neu + ")");
+            foreach (string x in eintraege) projektListe.Items.Add(x);
+            projektListe.EndUpdate();
+            int idx = alt == null ? 0 : projektListe.Items.IndexOf(alt);
+            if (idx < 0 && alt != null) for (int i = 0; i < projektListe.Items.Count; i++) if (ProjektVon((string)projektListe.Items[i]) == ProjektVon(alt)) { idx = i; break; }
+            if (projektListe.SelectedIndex != Math.Max(0, idx)) projektListe.SelectedIndex = Math.Max(0, idx);
+            else FuelleListe();
+        }
+
+        static string ProjektVon(string listeneintrag)
+        {
+            if (listeneintrag == null) return null;
+            int i = listeneintrag.LastIndexOf("  (", StringComparison.Ordinal);
+            return i > 0 && listeneintrag.EndsWith(")") ? listeneintrag.Substring(0, i) : listeneintrag;
+        }
+
+        void FuelleListe()
+        {
+            string sel = projektListe.SelectedItem as string;
+            string q = (suche.Text ?? "").Trim().ToLowerInvariant();
+            List<Eintrag> l;
+            lock (bib.Sperre) l = bib.Eintraege.ToList();
+            if (sel != null && sel.StartsWith(NEU)) l = l.Where(e => (DateTime.Now - e.Hinzu).TotalDays <= 7).ToList();
+            else if (sel != null && sel != ALLE) { string p = ProjektVon(sel); l = l.Where(e => string.Equals(e.Projekt ?? "", p, StringComparison.OrdinalIgnoreCase)).ToList(); }
+            if (q.Length > 0) l = l.Where(e => e.Datei.ToLowerInvariant().Contains(q) || (e.Projekt ?? "").ToLowerInvariant().Contains(q)).ToList();
+            switch (sortierung.SelectedIndex)
+            {
+                case 1: l = l.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); break;
+                case 2: l = l.OrderByDescending(e => e.Quelle > 0 ? Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Verkauf : -1).ToList(); break;
+                case 3: l = l.OrderByDescending(e => e.Sekunden).ToList(); break;
+                case 4: l = l.OrderByDescending(e => e.Gramm).ToList(); break;
+                default: l = l.OrderByDescending(e => e.Hinzu).ToList(); break;
+            }
+            var vorher = new HashSet<Eintrag>();
+            foreach (int i in liste.SelectedIndices) if (i >= 0 && i < sichtbar.Count) vorher.Add(sichtbar[i]);
+            bool gleich = l.Count == sichtbar.Count && l.SequenceEqual(sichtbar);
+            sichtbar = l;
+            if (!gleich)
+            {
+                liste.SelectedIndices.Clear();
+                liste.VirtualListSize = l.Count;
+                for (int i = 0; i < l.Count; i++) if (vorher.Contains(l[i])) liste.SelectedIndices.Add(i);
+            }
+            liste.Invalidate();
+            if (aktuell != null && !l.Contains(aktuell)) ZeigeDetails(null);
+            else if (aktuell != null && aktuell.Analysiert != gezeigtAnalysiert) ZeigeDetails(aktuell);
+        }
+
+        void Liste_RetrieveVirtualItem(object sender, RetrieveVirtualItemEventArgs a)
+        {
+            if (a.ItemIndex < 0 || a.ItemIndex >= sichtbar.Count) { a.Item = new ListViewItem(""); return; }
+            var e = sichtbar[a.ItemIndex];
+            string text = e.Name;
+            if (e.Quelle > 0) text += "\n" + (e.Quelle == 2 ? "≈ " : "") + Fmt.Eur(Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Verkauf);
+            a.Item = new ListViewItem(text, BildFuer(e));
+        }
+
+        // Vorschaubilder im Hintergrund laden, damit die Liste nie blockiert
+        readonly Queue<string> bildWarteschlange = new Queue<string>();
+        readonly HashSet<string> bildAngefragt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly System.Threading.AutoResetEvent bildSignal = new System.Threading.AutoResetEvent(false);
+        System.Threading.Thread bildLader;
+
+        int BildFuer(Eintrag e)
+        {
+            string p = bib.Bild(e);
+            int i;
+            if (bildIndex.TryGetValue(p, out i)) return i;
+            if (!bildAngefragt.Contains(p))
+            {
+                bildAngefragt.Add(p);
+                lock (bildWarteschlange) bildWarteschlange.Enqueue(p);
+                bildSignal.Set();
+                if (bildLader == null)
+                {
+                    bildLader = new System.Threading.Thread(BildLaderSchleife) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal };
+                    bildLader.Start();
+                }
+            }
+            return 0;
+        }
+
+        void BildLaderSchleife()
+        {
+            while (true)
+            {
+                string p = null;
+                lock (bildWarteschlange) if (bildWarteschlange.Count > 0) p = bildWarteschlange.Dequeue();
+                if (p == null) { bildSignal.WaitOne(2000); continue; }
+                Bitmap b = null;
+                try
+                {
+                    if (File.Exists(p))
+                        using (var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        using (var img = Image.FromStream(fs))
+                        {
+                            b = new Bitmap(128, 128);
+                            using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(img, 0, 0, 128, 128); }
+                        }
+                }
+                catch (Exception) { b = null; }
+                string pfad = p; Bitmap bild = b;
+                BeginInvokeSicher(() =>
+                {
+                    if (bild == null) { bildAngefragt.Remove(pfad); return; }   // spaeter erneut versuchen (Bild noch nicht erzeugt)
+                    bilder.Images.Add(bild);
+                    bildIndex[pfad] = bilder.Images.Count - 1;
+                    bildNeu = true;
+                });
+            }
+        }
+        bool bildNeu;
+
+        void bildIndexEntfernen(Eintrag e) { bildIndex.Remove(bib.Bild(e)); bildAngefragt.Remove(bib.Bild(e)); }
+
+        List<Eintrag> Auswahl()
+        {
+            var r = new List<Eintrag>();
+            foreach (int i in liste.SelectedIndices) if (i >= 0 && i < sichtbar.Count) r.Add(sichtbar[i]);
+            if (r.Count == 0 && aktuell != null) r.Add(aktuell);
+            return r;
+        }
+
+        void AuswahlGeaendert()
+        {
+            var a = new List<Eintrag>();
+            foreach (int i in liste.SelectedIndices) if (i >= 0 && i < sichtbar.Count) a.Add(sichtbar[i]);
+            if (a.Count > 0) ZeigeDetails(a[0]);
+        }
+
+        void Zeige(Eintrag e)
+        {
+            projektListe.SelectedIndex = 0;
+            suche.Text = "";
+            int i = sichtbar.IndexOf(e);
+            if (i >= 0) { liste.SelectedIndices.Clear(); liste.SelectedIndices.Add(i); liste.EnsureVisible(i); }
+            ZeigeDetails(e);
+        }
+
+        bool gezeigtAnalysiert;
+        void ZeigeDetails(Eintrag e) { ZeigeDetails(e, false); }
+        void ZeigeDetails(Eintrag e, bool nurPreis)
+        {
+            if (!nurPreis && !ReferenceEquals(e, aktuell) && nStueck != null && nStueck.Value != 1) { stueckSetzen = true; nStueck.Value = 1; stueckSetzen = false; }
+            aktuell = e;
+            gezeigtAnalysiert = e != null && e.Analysiert;
+            bool da = e != null;
+            foreach (Control c in new Control[] { cbProfil, chkStuetzen, bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben }) c.Enabled = da;
+            if (grossBild.Image != null) { var alt = grossBild.Image; grossBild.Image = null; alt.Dispose(); }
+            if (!da)
+            {
+                lName.Text = "Keine Datei ausgewählt"; lProjekt.Text = ""; lProjektPreis.Text = ""; lWerte.Text = "Links ein Projekt wählen, dann eine Datei anklicken."; lQuelle.Text = "";
+                lKosten.Text = ""; lKostenW.Text = ""; lVerkauf.Text = ""; lVerkaufTitel.Text = ""; lGrund.Text = ""; vorschlagText = "";
+                return;
+            }
+            try
+            {
+                string p = bib.Bild(e);
+                if (File.Exists(p)) using (var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) grossBild.Image = new Bitmap(Image.FromStream(fs));
+            }
+            catch (Exception) { }
+            lName.Text = e.Name;
+            List<Eintrag> imProjekt; lock (bib.Sperre) imProjekt = bib.Eintraege.Where(x => string.Equals(x.Projekt, e.Projekt, StringComparison.OrdinalIgnoreCase)).ToList();
+            int n = imProjekt.Count;
+            string projektPreis = "";
+            var druckbarImProjekt = imProjekt.Where(x => x.Quelle > 0 && (x.Endung == "STL" || x.Endung == "OBJ")).ToList();
+            if (druckbarImProjekt.Count > 1)
+            {
+                // alle Teile in einem Druck: Gewicht und Zeit addieren, Arbeitszeit nur einmal
+                var pp = Preis.Rechne(druckbarImProjekt.Sum(x => x.Gramm), druckbarImProjekt.Sum(x => x.Sekunden), bib.Einst);
+                projektPreis = "\nAlle " + druckbarImProjekt.Count + " Teile in einem Druck: " + (druckbarImProjekt.Any(x => x.Quelle == 2) ? "≈ " : "") + Fmt.Eur(pp.Verkauf);
+            }
+            lProjekt.Text = "Projekt: " + e.Projekt + (n > 1 ? "  (" + n + " Dateien)" : "");
+            lProjektPreis.Text = projektPreis.TrimStart('\n');
+            string groesse = e.GX > 0 ? string.Format("{0:0} × {1:0} × {2:0} mm", e.GX, e.GY, e.GZ) : "–";
+            if (!e.Analysiert)
+            {
+                lWerte.Text = "Wird gerade ausgewertet …"; lQuelle.Text = ""; lKosten.Text = ""; lKostenW.Text = ""; lVerkauf.Text = ""; lVerkaufTitel.Text = "";
+            }
+            else if (e.Quelle == 0)
+            {
+                lWerte.Text = "Größe: " + groesse + "\nGewicht/Druckzeit: nicht ermittelbar";
+                lQuelle.Text = e.Endung == "STEP" || e.Endung == "STP" ? "STEP-Datei: erst im Slicer oder in Fusion öffnen." : "Keine Werte (z. B. unplausible Modellgröße).";
+                lKosten.Text = ""; lKostenW.Text = ""; lVerkauf.Text = ""; lVerkaufTitel.Text = "";
+            }
+            else
+            {
+                string pre = e.Quelle == 2 ? "≈ " : "";
+                lWerte.Text = "Gewicht: " + pre + Fmt.Gramm(e.Gramm) + "\nDruckzeit: " + pre + Fmt.Zeit(e.Sekunden) + "\nGröße: " + groesse;
+                lQuelle.Text = e.Quelle == 2 ? "Geschätzt aus dem Modell (Wände ca. 1 mm, 15 % Füllung, PLA). Genau wird es nach dem Slicen." : "";
+                lQuelle.ForeColor = Orange;
+                int stk = (int)nStueck.Value;
+                var x = Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst, stk);
+                lKosten.Text = string.Format("Filament (+{0:0} % Fehldrucke)\nStrom\nVerschleiß Drucker\n{1}\nSelbstkosten je Stück", bib.Einst.Fehldruck,
+                    stk > 1 ? string.Format("Arbeitszeit ({0:0} min ÷ {1} Stück)", bib.Einst.ArbeitMin, stk) : string.Format("Arbeitszeit ({0:0} min)", bib.Einst.ArbeitMin));
+                lKostenW.Text = Fmt.Eur(x.Filament) + "\n" + Fmt.Eur(x.Strom) + "\n" + Fmt.Eur(x.Verschleiss) + "\n" + Fmt.Eur(x.Arbeit) + "\n" + Fmt.Eur(x.Selbstkosten);
+                lVerkaufTitel.Text = "Verkauf je Stück (Gewinn " + Fmt.Eur(x.Gewinn) + ")";
+                lVerkauf.Text = pre + Fmt.Eur(x.Verkauf) + (stk > 1 ? "  · " + stk + " St. " + Fmt.Eur(x.Verkauf * stk) : "");
+                if (stk > 1) lVerkauf.Font = new Font("Segoe UI", 14f, FontStyle.Bold); else lVerkauf.Font = new Font("Segoe UI", 20f, FontStyle.Bold);
+            }
+            bool st; string grund;
+            int vi = Profil.Vorschlag(e, out st, out grund);
+            vorschlagText = Profil.Alle[vi].Name + (st ? " mit Stützen" : "") + " – " + grund;
+            cbProfil.SelectedIndex = -1; cbProfil.SelectedIndex = vi;
+            chkStuetzen.Checked = st;
+            bool druckbar = e.Endung == "STL" || e.Endung == "3MF" || e.Endung == "OBJ";
+            bProfil.Enabled = druckbar; bProjekt.Enabled = true; cbProfil.Enabled = druckbar; chkStuetzen.Enabled = druckbar;
+        }
+
+        // ------------------------------------------------------------ Aktionen
+        void OeffneOriginal()
+        {
+            var a = Auswahl(); if (a.Count == 0) return;
+            try { Slicer.Oeffne(bib.Einst, a.Select(e => bib.Pfad(e))); statusLabel.Text = "Im Slicer geöffnet: " + string.Join(", ", a.Select(e => e.Name)); }
+            catch (Exception ex) { Fehler(ex); }
+        }
+
+        void MitProfil(List<Eintrag> a)
+        {
+            if (a == null || a.Count == 0) return;
+            var druckbar = a.Where(e => e.Endung == "STL" || e.Endung == "3MF" || e.Endung == "OBJ").ToList();
+            if (druckbar.Count == 0) { MessageBox.Show(this, "Mit Profil öffnen geht nur bei STL, 3MF und OBJ.", Text); return; }
+            var profil = Profil.Alle[Math.Max(0, cbProfil.SelectedIndex)];
+            string titel = druckbar.Count == 1 ? Path.GetFileNameWithoutExtension(druckbar[0].Datei) : (druckbar[0].Projekt ?? "Projekt");
+            if (druckbar.Any(e => e.Endung == "3MF"))
+            {
+                var r = MessageBox.Show(this, "Bei 3MF-Dateien werden nur die Modelle übernommen – Farben/Bemalung und Einstellungen des Erstellers gehen dabei verloren.\n\nTrotzdem mit dem Profil „" + profil.Name + "“ öffnen?\n(Nein = Datei unverändert öffnen)", Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (r == DialogResult.Cancel) return;
+                if (r == DialogResult.No) { Slicer.Oeffne(bib.Einst, druckbar.Select(e => bib.Pfad(e))); return; }
+            }
+            Bauen(druckbar, profil, chkStuetzen.Checked, titel);
+        }
+
+        void ProjektMitProfil(string projekt)
+        {
+            if (projekt == null) projekt = ProjektVon(projektListe.SelectedItem as string);
+            if (projekt == null || projekt.StartsWith("★")) { MessageBox.Show(this, "Bitte links ein Projekt auswählen.", Text); return; }
+            List<Eintrag> l; lock (bib.Sperre) l = bib.Eintraege.Where(e => string.Equals(e.Projekt, projekt, StringComparison.OrdinalIgnoreCase) && (e.Endung == "STL" || e.Endung == "OBJ" || e.Endung == "3MF")).ToList();
+            if (l.Count == 0) { MessageBox.Show(this, "Das Projekt enthält keine STL/OBJ/3MF-Dateien.", Text); return; }
+            // bei STL-Projekten nur STL/OBJ nehmen, wenn es zusätzlich fertige 3MF gibt, fragen
+            if (l.Any(e => e.Endung == "3MF") && l.Any(e => e.Endung != "3MF"))
+            {
+                var r = MessageBox.Show(this, "Das Projekt enthält STL-Teile und 3MF-Dateien.\n\nJa = nur die STL/OBJ-Teile zusammen öffnen\nNein = alles (auch 3MF) zusammenfassen", Text, MessageBoxButtons.YesNoCancel);
+                if (r == DialogResult.Cancel) return;
+                if (r == DialogResult.Yes) l = l.Where(e => e.Endung != "3MF").ToList();
+            }
+            Bauen(l, Profil.Alle[Math.Max(0, cbProfil.SelectedIndex)], chkStuetzen.Checked, projekt);
+        }
+
+        void Bauen(List<Eintrag> l, Profil profil, bool stuetzen, string titel)
+        {
+            Cursor = Cursors.WaitCursor; statusLabel.Text = "Erzeuge Slicer-Projekt …";
+            var t = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    string hinweis;
+                    string datei = Slicer.BaueProjekt(bib, l, profil, stuetzen, titel, out hinweis);
+                    Slicer.Oeffne(bib.Einst, new[] { datei });
+                    BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = "Geöffnet mit Profil „" + profil.Name + "“" + (stuetzen ? " + Stützen" : "") + ". " + hinweis; });
+                }
+                catch (Exception ex) { BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = ""; Fehler(ex); }); }
+            });
+            t.IsBackground = true; t.Start();
+        }
+
+        void ImOrdner()
+        {
+            if (aktuell == null) return;
+            Process.Start("explorer.exe", "/select,\"" + bib.Pfad(aktuell) + "\"");
+        }
+
+        void Verschieben()
+        {
+            var a = Auswahl(); if (a.Count == 0) return;
+            string ziel = ProjektWaehlen("In welches Projekt verschieben?", a[0].Projekt);
+            if (ziel != null) bib.SetzeProjekt(a, ziel);
+        }
+        void NeuesProjekt()
+        {
+            var a = Auswahl(); if (a.Count == 0) return;
+            string n = Eingabe("Name des neuen Projekts:", Bibliothek.Sauber(Path.GetFileNameWithoutExtension(a[0].Datei)));
+            if (!string.IsNullOrWhiteSpace(n)) bib.SetzeProjekt(a, n.Trim());
+        }
+        void ProjektUmbenennen()
+        {
+            string alt = ProjektVon(projektListe.SelectedItem as string);
+            if (alt == null || alt.StartsWith("★")) return;
+            string n = Eingabe("Neuer Name für das Projekt „" + alt + "“:", alt);
+            if (!string.IsNullOrWhiteSpace(n) && n != alt) bib.ProjektUmbenennen(alt, n.Trim());
+        }
+
+        string ProjektWaehlen(string frage, string vorgabe)
+        {
+            using (var f = new Form { Text = frage, Width = 460, Height = 170, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Font })
+            {
+                var cb = new ComboBox { Left = 14, Top = 16, Width = 414, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend, AutoCompleteSource = AutoCompleteSource.ListItems };
+                foreach (string p in bib.Projekte()) cb.Items.Add(p);
+                cb.Text = vorgabe ?? "";
+                var ok = new Button { Text = "OK", Left = 252, Top = 74, Width = 85, DialogResult = DialogResult.OK };
+                var ab = new Button { Text = "Abbrechen", Left = 343, Top = 74, Width = 85, DialogResult = DialogResult.Cancel };
+                f.Controls.AddRange(new Control[] { cb, ok, ab }); f.AcceptButton = ok; f.CancelButton = ab;
+                return f.ShowDialog(this) == DialogResult.OK && cb.Text.Trim().Length > 0 ? cb.Text.Trim() : null;
+            }
+        }
+        string Eingabe(string frage, string vorgabe)
+        {
+            using (var f = new Form { Text = "3D-Druck-Manager", Width = 460, Height = 180, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Font })
+            {
+                var l = new Label { Text = frage, Left = 14, Top = 12, Width = 414, Height = 22 };
+                var tb = new TextBox { Left = 14, Top = 38, Width = 414, Text = vorgabe ?? "" };
+                var ok = new Button { Text = "OK", Left = 252, Top = 84, Width = 85, DialogResult = DialogResult.OK };
+                var ab = new Button { Text = "Abbrechen", Left = 343, Top = 84, Width = 85, DialogResult = DialogResult.Cancel };
+                f.Controls.AddRange(new Control[] { l, tb, ok, ab }); f.AcceptButton = ok; f.CancelButton = ab;
+                return f.ShowDialog(this) == DialogResult.OK ? tb.Text : null;
+            }
+        }
+
+        void EinstellungenZeigen()
+        {
+            using (var f = new EinstellungenFenster(bib))
+            {
+                if (f.ShowDialog(this) == DialogResult.OK)
+                {
+                    bib.SpeichereEinst();
+                    bib.UeberwachungAn();
+                    bildIndex.Clear(); bildAngefragt.Clear(); bilder.Images.Clear(); bilder.Images.Add(LeerBild());
+                    var t = new System.Threading.Thread(() => { bib.Abgleichen(); bib.Speichern(); BeginInvokeSicher(Aktualisieren); bib.Anstossen(); });
+                    t.IsBackground = true; t.Start();
+                }
+            }
+        }
+
+        void NeueDateiMeldung(Eintrag e, string hinweis)
+        {
+            letzteMeldung = e;
+            string preis = e.Quelle > 0 ? ((e.Quelle == 2 ? "≈ " : "") + Fmt.Eur(Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Material) + " Kosten · Verkauf " + Fmt.Eur(Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Verkauf)) : "";
+            tray.ShowBalloonTip(6000, "Neue 3D-Datei übernommen", e.Name + (hinweis.Length > 0 ? " (" + hinweis + ")" : "") + "\nProjekt: " + e.Projekt + (preis.Length > 0 ? "\n" + preis : ""), ToolTipIcon.Info);
+            statusLabel.Text = "Übernommen: " + e.Name;
+        }
+
+        // ------------------------------------------------------------ Updates
+        bool updateLaeuft;
+        public void UpdateSuchen(bool meldenWennKeins)
+        {
+            if (updateLaeuft) return;
+            updateLaeuft = true;
+            bool test = bib.Einst.Testversionen;
+            var t = new System.Threading.Thread(() =>
+            {
+                Updater.Info info = null; string fehler = null;
+                try { info = Updater.Pruefen(test); } catch (Exception ex) { fehler = ex.Message; }
+                BeginInvokeSicher(() =>
+                {
+                    updateLaeuft = false;
+                    if (info != null)
+                    {
+                        bool neu = updateInfo == null || updateInfo.Version != info.Version;
+                        updateInfo = info;
+                        bUpdate.Text = "⬆ Update " + info.Version + (info.Test ? " (Test)" : "") + " installieren";
+                        bUpdate.Visible = true;
+                        if (neu) tray.ShowBalloonTip(6000, "Update verfügbar", "3D-Druck-Manager " + info.Version + " ist da. Zum Installieren oben auf „Update installieren“ klicken.", ToolTipIcon.Info);
+                        if (meldenWennKeins) UpdateInstallieren();
+                    }
+                    else if (meldenWennKeins)
+                        MessageBox.Show(this, fehler != null ? "Update-Prüfung nicht möglich:\n" + fehler : "Du hast die neueste Version (" + AppVersion.Wert + ").", Text);
+                });
+            });
+            t.IsBackground = true; t.Start();
+        }
+
+        void UpdateInstallieren()
+        {
+            if (updateInfo == null) return;
+            string hinweise = (updateInfo.Hinweise ?? "").Trim();
+            if (hinweise.Length > 600) hinweise = hinweise.Substring(0, 600) + " …";
+            if (MessageBox.Show(this, "Version " + updateInfo.Version + " jetzt installieren?" + (hinweise.Length > 0 ? "\n\n" + hinweise : "") + "\n\nDas Programm startet danach neu.", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            Cursor = Cursors.WaitCursor; statusLabel.Text = "Lade Update …";
+            var info = updateInfo;
+            var t = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    bib.Speichern();
+                    Updater.Installieren(info);
+                }
+                catch (Exception ex) { BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = ""; Fehler(ex); }); }
+            });
+            t.IsBackground = true; t.Start();
+        }
+
+        void Fehler(Exception ex) { MessageBox.Show(this, ex.Message, "3D-Druck-Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+
+        public void Zeigen()
+        {
+            Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate(); BringToFront();
+        }
+
+        bool hinweisGezeigt;
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!wirklichBeenden && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true; Hide();
+                if (!hinweisGezeigt) { tray.ShowBalloonTip(4000, "3D-Druck-Manager läuft weiter", "Neue 3D-Dateien in Downloads werden weiter automatisch übernommen. Beenden über das Symbol unten rechts.", ToolTipIcon.Info); hinweisGezeigt = true; }
+                return;
+            }
+            tray.Visible = false;
+            bib.UeberwachungAus(); bib.Stoppen();
+            try { bib.Speichern(); } catch (Exception) { }
+            base.OnFormClosing(e);
+        }
+    }
+}

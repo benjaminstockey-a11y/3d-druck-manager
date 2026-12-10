@@ -1,0 +1,315 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace DruckManager
+{
+    public static class Slicer
+    {
+        static readonly CultureInfo IC = CultureInfo.InvariantCulture;
+
+        // ---------------- Slicer-Programm finden
+        public static string Finde(Einstellungen st)
+        {
+            if (!string.IsNullOrEmpty(st.SlicerExe) && File.Exists(st.SlicerExe)) return st.SlicerExe;
+            var orte = new List<string>();
+            foreach (string pf in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs") })
+            {
+                if (string.IsNullOrEmpty(pf)) continue;
+                orte.Add(Path.Combine(pf, "AnycubicSlicerNext"));
+                orte.Add(Path.Combine(pf, "Anycubic Slicer Next"));
+            }
+            foreach (string o in orte)
+            {
+                if (!Directory.Exists(o)) continue;
+                var exes = Directory.GetFiles(o, "*.exe", SearchOption.TopDirectoryOnly)
+                    .Where(f => !Path.GetFileName(f).ToLowerInvariant().Contains("crash") && !Path.GetFileName(f).ToLowerInvariant().Contains("unins")).ToList();
+                var best = exes.FirstOrDefault(f => Path.GetFileName(f).ToLowerInvariant().Contains("slicer")) ?? exes.FirstOrDefault();
+                if (best != null) return best;
+            }
+            return null;
+        }
+
+        public static void Oeffne(Einstellungen st, IEnumerable<string> dateien)
+        {
+            string exe = Finde(st);
+            var l = dateien.ToList();
+            if (exe != null)
+            {
+                string args = string.Join(" ", l.Select(d => "\"" + d + "\""));
+                var psi = new ProcessStartInfo(exe, args);
+                psi.WorkingDirectory = Path.GetDirectoryName(exe);
+                psi.UseShellExecute = false;
+                Process.Start(psi);
+            }
+            else
+            {
+                // ohne gefundenen Slicer: Windows-Verknuepfung der Datei verwenden
+                foreach (string d in l) Process.Start(new ProcessStartInfo(d) { UseShellExecute = true });
+            }
+        }
+
+        // ---------------- Vorlage (Kobra-X-Einstellungen aus einer eigenen 3MF)
+        public static string FindeVorlage(Bibliothek b, out string info)
+        {
+            info = "";
+            if (!string.IsNullOrEmpty(b.Einst.Vorlage3mf) && File.Exists(b.Einst.Vorlage3mf) && LeseSettings(b.Einst.Vorlage3mf) != null)
+            { info = Path.GetFileName(b.Einst.Vorlage3mf); return b.Einst.Vorlage3mf; }
+            List<Eintrag> l;
+            lock (b.Sperre) l = b.Eintraege.Where(e => e.Datei.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase)).ToList();
+            string best = null; DateTime bestZeit = DateTime.MinValue;
+            foreach (var e in l)
+            {
+                string p = b.Pfad(e);
+                DateTime t; try { t = File.GetLastWriteTime(p); } catch (Exception) { continue; }
+                if (t <= bestZeit) continue;
+                var s = LeseSettings(p);
+                if (s == null) continue;
+                object pm; if (!s.TryGetValue("printer_model", out pm) || pm == null || !pm.ToString().ToLowerInvariant().Contains("kobra x")) continue;
+                best = p; bestZeit = t;
+            }
+            if (best != null) info = Path.GetFileName(best);
+            return best;
+        }
+
+        static JavaScriptSerializer Js() { var j = new JavaScriptSerializer(); j.MaxJsonLength = int.MaxValue; return j; }
+
+        public static Dictionary<string, object> LeseSettings(string drei)
+        {
+            try
+            {
+                using (var z = ZipFile.OpenRead(drei))
+                {
+                    var en = z.Entries.FirstOrDefault(x => x.FullName.Replace('\\', '/').Equals("Metadata/project_settings.config", StringComparison.OrdinalIgnoreCase));
+                    if (en == null) return null;
+                    using (var r = new StreamReader(en.Open(), Encoding.UTF8))
+                        return Js().Deserialize<Dictionary<string, object>>(r.ReadToEnd());
+                }
+            }
+            catch (Exception) { return null; }
+        }
+        static string LeseVersion(string drei)
+        {
+            try
+            {
+                using (var z = ZipFile.OpenRead(drei))
+                {
+                    var en = z.GetEntry("3D/3dmodel.model");
+                    if (en == null) return "BambuStudio-01.03.09.04";
+                    using (var r = new StreamReader(en.Open(), Encoding.UTF8))
+                    {
+                        char[] buf = new char[4000]; int n = r.Read(buf, 0, buf.Length);
+                        string s = new string(buf, 0, n);
+                        const string marke = "name=\"Application\">";
+                        int i = s.IndexOf(marke, StringComparison.Ordinal);
+                        if (i >= 0) { i += marke.Length; int j = s.IndexOf('<', i); if (j > i) return s.Substring(i, j - i); }
+                    }
+                }
+            }
+            catch (Exception) { }
+            return "BambuStudio-01.03.09.04";
+        }
+
+        // ---------------- 3MF mit Profil bauen
+        struct V3 : IEquatable<V3>
+        {
+            public float X, Y, Z;
+            public bool Equals(V3 o) { return X == o.X && Y == o.Y && Z == o.Z; }
+            public override int GetHashCode() { unchecked { return (X.GetHashCode() * 397 ^ Y.GetHashCode()) * 397 ^ Z.GetHashCode(); } }
+        }
+
+        class Teil { public string Name; public List<float> Netz; public float MinX, MinY, MinZ, MaxX, MaxY, MaxZ; }
+
+        // liefert den Pfad der erzeugten Datei
+        public static string BaueProjekt(Bibliothek b, List<Eintrag> dateien, Profil profil, bool stuetzen, string titel, out string hinweis)
+        {
+            hinweis = "";
+            string vinfo;
+            string vorlage = FindeVorlage(b, out vinfo);
+            if (vorlage == null) throw new Exception("Keine Vorlage gefunden. Bitte einmal ein Modell im Anycubic Slicer Next für den Kobra X als Projekt (.3mf) speichern und in die Sammlung legen – oder in den Einstellungen eine Vorlage wählen.");
+            var settings = LeseSettings(vorlage);
+            string version = LeseVersion(vorlage);
+
+            var geaendert = new List<string>();
+            foreach (var kv in profil.Werte) { settings[kv.Key] = kv.Value; geaendert.Add(kv.Key); }
+            settings["enable_support"] = stuetzen ? "1" : "0"; geaendert.Add("enable_support");
+            if (stuetzen) { settings["support_type"] = "tree(auto)"; geaendert.Add("support_type"); }
+            MarkiereGeaendert(settings, geaendert);
+
+            // Druckbett
+            double bettX = 260, bettY = 260;
+            object pa;
+            if (settings.TryGetValue("printable_area", out pa) && pa is System.Collections.IEnumerable && !(pa is string))
+            {
+                double mx = 0, my = 0;
+                foreach (object o in (System.Collections.IEnumerable)pa)
+                {
+                    var p = o.ToString().Split('x');
+                    if (p.Length == 2) { double a, c; if (double.TryParse(p[0], NumberStyles.Float, IC, out a)) mx = Math.Max(mx, a); if (double.TryParse(p[1], NumberStyles.Float, IC, out c)) my = Math.Max(my, c); }
+                }
+                if (mx > 50 && my > 50) { bettX = mx; bettY = my; }
+            }
+
+            // Netze laden
+            var teile = new List<Teil>();
+            foreach (var e in dateien)
+            {
+                List<float> t = null;
+                try { t = Analyse.LadeNetz(b.Pfad(e)); } catch (Exception) { }
+                if (t == null || t.Count < 9) { hinweis += Path.GetFileName(e.Datei) + " übersprungen (kein Modell). "; continue; }
+                var tl = new Teil { Name = Path.GetFileName(e.Datei), Netz = t, MinX = float.MaxValue, MinY = float.MaxValue, MinZ = float.MaxValue, MaxX = float.MinValue, MaxY = float.MinValue, MaxZ = float.MinValue };
+                for (int i = 0; i + 2 < t.Count; i += 3)
+                {
+                    if (t[i] < tl.MinX) tl.MinX = t[i]; if (t[i] > tl.MaxX) tl.MaxX = t[i];
+                    if (t[i + 1] < tl.MinY) tl.MinY = t[i + 1]; if (t[i + 1] > tl.MaxY) tl.MaxY = t[i + 1];
+                    if (t[i + 2] < tl.MinZ) tl.MinZ = t[i + 2]; if (t[i + 2] > tl.MaxZ) tl.MaxZ = t[i + 2];
+                }
+                teile.Add(tl);
+            }
+            if (teile.Count == 0) throw new Exception("Keine der Dateien enthält ein druckbares Modell (STEP/SCAD/G-Code können nicht umgewandelt werden).");
+
+            string ordner = Path.Combine(b.Einst.Bibliothek, "_Slicer");
+            Directory.CreateDirectory(ordner);
+            string ziel = Path.Combine(ordner, Bibliothek.Sauber(titel) + " - " + profil.Name.Split(' ')[0] + (stuetzen ? " mit Stützen" : "") + ".3mf");
+            foreach (char c in Path.GetInvalidFileNameChars()) if (c != '\\' && c != ':') ziel = ziel.Replace(c.ToString(), "");
+            if (File.Exists(ziel)) File.Delete(ziel);
+
+            // Anordnung: Reihen auf dem Bett (Slicer kann mit "Anordnen" nachbessern)
+            double x = 10, y = 10, reiheH = 0; var pos = new List<double[]>();
+            foreach (var tl in teile)
+            {
+                double w = tl.MaxX - tl.MinX, h = tl.MaxY - tl.MinY;
+                if (x + w > bettX - 5 && x > 10) { x = 10; y += reiheH + 8; reiheH = 0; }
+                pos.Add(new double[] { x + w / 2, y + h / 2 });
+                x += w + 8; reiheH = Math.Max(reiheH, h);
+            }
+            // ganze Gruppe auf dem Bett zentrieren
+            double gx0 = double.MaxValue, gy0 = double.MaxValue, gx1 = double.MinValue, gy1 = double.MinValue;
+            for (int i = 0; i < teile.Count; i++)
+            {
+                double w = teile[i].MaxX - teile[i].MinX, h = teile[i].MaxY - teile[i].MinY;
+                gx0 = Math.Min(gx0, pos[i][0] - w / 2); gx1 = Math.Max(gx1, pos[i][0] + w / 2);
+                gy0 = Math.Min(gy0, pos[i][1] - h / 2); gy1 = Math.Max(gy1, pos[i][1] + h / 2);
+            }
+            double dx = bettX / 2 - (gx0 + gx1) / 2, dy = bettY / 2 - (gy0 + gy1) / 2;
+            foreach (var p in pos) { p[0] += dx; p[1] += dy; }
+
+            using (var fs = new FileStream(ziel, FileMode.CreateNew))
+            using (var z = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                Schreibe(z, "[Content_Types].xml",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n" +
+                    " <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\n" +
+                    " <Default Extension=\"model\" ContentType=\"application/vnd.ms-package.3dmanufacturing-3dmodel+xml\"/>\n" +
+                    " <Default Extension=\"png\" ContentType=\"image/png\"/>\n" +
+                    " <Default Extension=\"gcode\" ContentType=\"text/x.gcode\"/>\n</Types>\n");
+                Schreibe(z, "_rels/.rels",
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n" +
+                    " <Relationship Target=\"/3D/3dmodel.model\" Id=\"rel-1\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/>\n</Relationships>\n");
+
+                var rels = new StringBuilder();
+                rels.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\n");
+                var haupt = new StringBuilder();
+                string heute = DateTime.Now.ToString("yyyy-MM-dd");
+                haupt.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" xmlns:BambuStudio=\"http://schemas.bambulab.com/package/2021\" xmlns:p=\"http://schemas.microsoft.com/3dmanufacturing/production/2015/06\" requiredextensions=\"p\">\n");
+                haupt.Append(" <metadata name=\"Application\">" + Xml(version) + "</metadata>\n <metadata name=\"BambuStudio:3mfVersion\">1</metadata>\n");
+                haupt.Append(" <metadata name=\"CreationDate\">" + heute + "</metadata>\n <metadata name=\"ModificationDate\">" + heute + "</metadata>\n <metadata name=\"Title\">" + Xml(titel) + "</metadata>\n <resources>\n");
+                var build = new StringBuilder();
+                var ms = new StringBuilder();
+                ms.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n");
+                var plate = new StringBuilder();
+                plate.Append("  <plate>\n    <metadata key=\"plater_id\" value=\"1\"/>\n    <metadata key=\"plater_name\" value=\"\"/>\n    <metadata key=\"locked\" value=\"false\"/>\n");
+                var assemble = new StringBuilder();
+
+                for (int i = 0; i < teile.Count; i++)
+                {
+                    var tl = teile[i];
+                    int meshId = 2 * i + 1, objId = 2 * i + 2;
+                    string objPfad = "3D/Objects/object_" + (i + 1) + ".model";
+                    double cx = (tl.MinX + tl.MaxX) / 2.0, cy = (tl.MinY + tl.MaxY) / 2.0, cz = (tl.MinZ + tl.MaxZ) / 2.0;
+                    SchreibeNetz(z, objPfad, meshId, tl.Netz, cx, cy, cz);
+                    rels.Append(" <Relationship Target=\"/" + objPfad + "\" Id=\"rel-" + (i + 1) + "\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/>\n");
+                    haupt.Append("  <object id=\"" + objId + "\" p:UUID=\"" + Uuid(objId, 1) + "\" type=\"model\">\n   <components>\n");
+                    haupt.Append("    <component p:path=\"/" + objPfad + "\" objectid=\"" + meshId + "\" p:UUID=\"" + Uuid(objId, 2) + "\" transform=\"1 0 0 0 1 0 0 0 1 0 0 0\"/>\n   </components>\n  </object>\n");
+                    string tr = "1 0 0 0 1 0 0 0 1 " + F(pos[i][0]) + " " + F(pos[i][1]) + " " + F((tl.MaxZ - tl.MinZ) / 2.0);
+                    build.Append("  <item objectid=\"" + objId + "\" p:UUID=\"" + Uuid(objId, 3) + "\" transform=\"" + tr + "\" printable=\"1\"/>\n");
+                    ms.Append("  <object id=\"" + objId + "\">\n    <metadata key=\"name\" value=\"" + Xml(tl.Name) + "\"/>\n    <metadata key=\"extruder\" value=\"1\"/>\n");
+                    ms.Append("    <part id=\"" + meshId + "\" subtype=\"normal_part\">\n      <metadata key=\"name\" value=\"" + Xml(tl.Name) + "\"/>\n      <metadata key=\"matrix\" value=\"1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1\"/>\n    </part>\n  </object>\n");
+                    plate.Append("    <model_instance>\n      <metadata key=\"object_id\" value=\"" + objId + "\"/>\n      <metadata key=\"instance_id\" value=\"0\"/>\n      <metadata key=\"identify_id\" value=\"" + (100 + i) + "\"/>\n    </model_instance>\n");
+                    assemble.Append("   <assemble_item object_id=\"" + objId + "\" instance_id=\"0\" transform=\"" + tr + "\" offset=\"0 0 0\" />\n");
+                }
+                haupt.Append(" </resources>\n <build p:UUID=\"" + Uuid(9999, 9) + "\">\n").Append(build).Append(" </build>\n</model>\n");
+                rels.Append("</Relationships>\n");
+                plate.Append("  </plate>\n");
+                ms.Append(plate).Append("  <assemble>\n").Append(assemble).Append("  </assemble>\n</config>\n");
+
+                Schreibe(z, "3D/3dmodel.model", haupt.ToString());
+                Schreibe(z, "3D/_rels/3dmodel.model.rels", rels.ToString());
+                Schreibe(z, "Metadata/model_settings.config", ms.ToString());
+                Schreibe(z, "Metadata/project_settings.config", Js().Serialize(settings));
+            }
+            if (vinfo.Length > 0) hinweis += "Drucker-, Filament- und Grundeinstellungen aus: " + vinfo + ". ";
+            return ziel;
+        }
+
+        // Der Slicer uebernimmt aus dem Projekt nur Werte, die in "different_settings_to_system" (erster Eintrag = Prozess) stehen;
+        // alle anderen setzt er auf das Systemprofil zurueck. Deshalb die geaenderten Schluessel dort eintragen.
+        static void MarkiereGeaendert(Dictionary<string, object> settings, List<string> keys)
+        {
+            object o;
+            var liste = new List<object>();
+            if (settings.TryGetValue("different_settings_to_system", out o) && o is System.Collections.IEnumerable && !(o is string))
+                foreach (object x in (System.Collections.IEnumerable)o) liste.Add(x == null ? "" : x.ToString());
+            if (liste.Count == 0) liste.Add("");
+            var vorhanden = new List<string>(liste[0].ToString().Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries));
+            foreach (string k in keys) if (!vorhanden.Contains(k)) vorhanden.Add(k);
+            vorhanden.Sort(StringComparer.Ordinal);
+            liste[0] = string.Join(";", vorhanden);
+            settings["different_settings_to_system"] = liste;
+        }
+
+        static string F(double v) { return v.ToString("0.######", IC); }
+        static string Xml(string s) { return System.Security.SecurityElement.Escape(s ?? ""); }
+        static string Uuid(int a, int b) { return string.Format("{0:x8}-{1:x4}-4000-8000-{2:x12}", a, b, (long)a * 1000 + b); }
+        static void Schreibe(ZipArchive z, string name, string inhalt)
+        {
+            var en = z.CreateEntry(name, CompressionLevel.Optimal);
+            using (var w = new StreamWriter(en.Open(), new UTF8Encoding(false))) w.Write(inhalt);
+        }
+
+        static void SchreibeNetz(ZipArchive z, string name, int id, List<float> t, double cx, double cy, double cz)
+        {
+            var map = new Dictionary<V3, int>();
+            var verts = new List<V3>();
+            var idx = new int[t.Count / 3];
+            for (int i = 0; i + 2 < t.Count; i += 3)
+            {
+                var v = new V3 { X = (float)(t[i] - cx), Y = (float)(t[i + 1] - cy), Z = (float)(t[i + 2] - cz) };
+                int k; if (!map.TryGetValue(v, out k)) { k = verts.Count; map[v] = k; verts.Add(v); }
+                idx[i / 3] = k;
+            }
+            var en = z.CreateEntry(name, CompressionLevel.Optimal);
+            using (var w = new StreamWriter(en.Open(), new UTF8Encoding(false), 1 << 16))
+            {
+                w.Write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" xmlns:BambuStudio=\"http://schemas.bambulab.com/package/2021\" xmlns:p=\"http://schemas.microsoft.com/3dmanufacturing/production/2015/06\" requiredextensions=\"p\">\n");
+                w.Write(" <metadata name=\"BambuStudio:3mfVersion\">1</metadata>\n <resources>\n  <object id=\"" + id + "\" p:UUID=\"" + Uuid(id, 7) + "\" type=\"model\">\n   <mesh>\n    <vertices>\n");
+                foreach (var v in verts) { w.Write("     <vertex x=\""); w.Write(v.X.ToString("R", IC)); w.Write("\" y=\""); w.Write(v.Y.ToString("R", IC)); w.Write("\" z=\""); w.Write(v.Z.ToString("R", IC)); w.Write("\"/>\n"); }
+                w.Write("    </vertices>\n    <triangles>\n");
+                for (int i = 0; i + 2 < idx.Length; i += 3)
+                {
+                    int a = idx[i], bb = idx[i + 1], c = idx[i + 2];
+                    if (a == bb || bb == c || a == c) continue;   // entartete Dreiecke weglassen
+                    w.Write("     <triangle v1=\""); w.Write(a); w.Write("\" v2=\""); w.Write(bb); w.Write("\" v3=\""); w.Write(c); w.Write("\"/>\n");
+                }
+                w.Write("    </triangles>\n   </mesh>\n  </object>\n </resources>\n <build/>\n</model>\n");
+            }
+        }
+    }
+}

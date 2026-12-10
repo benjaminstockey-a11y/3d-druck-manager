@@ -1,0 +1,23 @@
+# 3D-Druck-Manager
+
+Windows-Programm für die eigene 3D-Druck-Sammlung (Anycubic Kobra X, Anycubic Slicer Next):
+
+- übernimmt neue 3D-Dateien und ZIPs automatisch aus *Downloads* in die Sammlung (Doppelte werden aussortiert)
+- bündelt zusammengehörige Dateien zu Projekten, Vorschaubild je Datei
+- Gewicht/Druckzeit (vom Slicer oder geschätzt), Kosten und Verkaufspreis (Arbeitszeit auf alle Teile eines Drucks verteilt)
+- öffnet Dateien im Slicer – auf Wunsch als 3MF mit Kobra-X-Vorlage und Profil (Standard, Fein, Stabil, Schnell, Stützen)
+
+## Aufbau
+- C# / WinForms, .NET Framework 4.x, gebaut mit dem in Windows enthaltenen `csc.exe` (`bauen.cmd`)
+- `src/Bibliothek.cs` – Sammlung, Index, Projekte, Downloads-Überwachung
+- `src/Analyse3D.cs` – Vorschaubilder, Gewicht/Druckzeit aus 3MF/G-Code/STL/OBJ
+- `src/Slicer.cs` – Slicer finden, 3MF mit Profil bauen
+- `src/Updater.cs` – Auto-Update über GitHub-Releases
+- Daten: `%APPDATA%\3D-Druck-Manager`, Programm: `%LOCALAPPDATA%\Programs\3D-Druck-Manager`
+
+## Bauen (lokal)
+`Programm bauen und installieren.bat` doppelklicken – baut und installiert/aktualisiert.
+
+## Update veröffentlichen
+Neue Versionsnummer in `VERSION`, auf `main` pushen. GitHub Actions baut die .exe und legt das Release `vX.Y.Z` an.
+Mit Bindestrich (`1.2.0-test1`) ist es eine Testversion (nur mit „Testversionen erhalten“ in den Einstellungen).

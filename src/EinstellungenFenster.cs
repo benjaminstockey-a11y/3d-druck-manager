@@ -1,0 +1,130 @@
+﻿using System;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
+
+namespace DruckManager
+{
+    public class EinstellungenFenster : Form
+    {
+        readonly Bibliothek bib;
+        TextBox tBib, tUeb, tSlicer, tVorlage;
+        CheckBox cUeb, cAuto, cTest;
+        NumericUpDown nFil, nStrom, nWatt, nFehl, nVersch, nArbeit, nLohn, nAuf, nMin, nRund;
+
+        public EinstellungenFenster(Bibliothek b)
+        {
+            bib = b;
+            Text = "Einstellungen – 3D-Druck-Manager";
+            Font = new Font("Segoe UI", 9.5f);
+            FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterParent;
+            Width = 720; Height = 690;
+            var st = b.Einst;
+            int y = 14;
+            Titel("Ordner", ref y);
+            tBib = Pfad("Sammlung (Bibliothek):", st.Bibliothek, true, ref y);
+            tUeb = Pfad("Überwachter Ordner:", st.Ueberwacht, true, ref y);
+            cUeb = new CheckBox { Left = 200, Top = y, Width = 480, Text = "Neue 3D-Dateien und ZIPs von dort automatisch in die Sammlung verschieben", Checked = st.Ueberwachen };
+            Controls.Add(cUeb); y += 30;
+
+            Titel("Slicer", ref y);
+            string gefunden = Slicer.Finde(st);
+            tSlicer = Pfad("Slicer-Programm:", st.SlicerExe, false, ref y);
+            Hinweis(string.IsNullOrEmpty(st.SlicerExe) ? (gefunden != null ? "Leer lassen = automatisch: " + gefunden : "Anycubic Slicer Next nicht gefunden – bitte .exe auswählen") : "", ref y);
+            tVorlage = Pfad("Vorlage (.3mf vom Kobra X):", st.Vorlage3mf, false, ref y);
+            string vinfo; string v = Slicer.FindeVorlage(b, out vinfo);
+            Hinweis(string.IsNullOrEmpty(st.Vorlage3mf) ? (v != null ? "Leer lassen = automatisch neueste eigene Kobra-X-3MF: " + vinfo : "Noch keine Kobra-X-3MF in der Sammlung – im Slicer ein Projekt speichern") : "Drucker, Filament und Grundeinstellungen werden aus dieser Datei übernommen", ref y);
+
+            Titel("Preise", ref y);
+            int y0 = y;
+            nFil = Zahl("Filament €/kg", st.Filament, 0.5m, 2, 14, ref y);
+            nStrom = Zahl("Strom €/kWh", st.Strom, 0.01m, 2, 14, ref y);
+            nWatt = Zahl("Drucker Watt", st.Watt, 10, 0, 14, ref y);
+            nFehl = Zahl("Fehldruck-Zuschlag %", st.Fehldruck, 1, 0, 14, ref y);
+            nVersch = Zahl("Verschleiß €/h", st.Verschleiss, 0.05m, 2, 14, ref y);
+            int y1 = y; y = y0;
+            nArbeit = Zahl("Arbeitszeit min/Druck", st.ArbeitMin, 1, 0, 360, ref y);
+            nLohn = Zahl("Stundenlohn €/h", st.Stundenlohn, 1, 2, 360, ref y);
+            nAuf = Zahl("Gewinnaufschlag %", st.Aufschlag, 5, 0, 360, ref y);
+            nMin = Zahl("Mindestpreis €", st.Mindestpreis, 0.5m, 2, 360, ref y);
+            nRund = Zahl("Aufrunden auf €", st.Runden, 0.1m, 2, 360, ref y);
+            y = Math.Max(y, y1) + 6;
+
+            cAuto = new CheckBox { Left = 14, Top = y, Width = 600, Text = "Mit Windows starten (im Hintergrund, Downloads überwachen)", Checked = Programm.Autostart };
+            Controls.Add(cAuto); y += 30;
+            cTest = new CheckBox { Left = 14, Top = y, Width = 330, Text = "Testversionen erhalten", Checked = st.Testversionen };
+            Controls.Add(cTest);
+            var bUpd = new Button { Text = "Jetzt nach Updates suchen", Left = 400, Top = y - 3, Width = 276, Height = 28 };
+            bUpd.Click += (s, a) => { var h = Owner as Hauptfenster; Uebernehmen(); if (h != null) h.UpdateSuchen(true); };
+            Controls.Add(bUpd);
+            Controls.Add(new Label { Text = "Version " + AppVersion.Wert, Left = 14, Top = y + 30, Width = 300, ForeColor = Color.DimGray });
+            y += 64;
+
+            var ok = new Button { Text = "Speichern", Left = Width - 250, Top = y, Width = 105, Height = 30, DialogResult = DialogResult.OK };
+            var ab = new Button { Text = "Abbrechen", Left = Width - 136, Top = y, Width = 105, Height = 30, DialogResult = DialogResult.Cancel };
+            ok.Click += (s, a) => Uebernehmen();
+            Controls.Add(ok); Controls.Add(ab); AcceptButton = ok; CancelButton = ab;
+            Height = y + 90;
+        }
+
+        void Titel(string t, ref int y)
+        {
+            Controls.Add(new Label { Text = t, Left = 14, Top = y, Width = 660, Height = 24, Font = new Font("Segoe UI Semibold", 10.5f), ForeColor = Color.FromArgb(31, 59, 90) });
+            y += 28;
+        }
+        void Hinweis(string t, ref int y)
+        {
+            if (string.IsNullOrEmpty(t)) return;
+            Controls.Add(new Label { Text = t, Left = 200, Top = y - 4, Width = 490, Height = 34, Font = new Font("Segoe UI", 8.5f), ForeColor = Color.DimGray });
+            y += 30;
+        }
+        TextBox Pfad(string titel, string wert, bool ordner, ref int y)
+        {
+            Controls.Add(new Label { Text = titel, Left = 14, Top = y + 3, Width = 185 });
+            var tb = new TextBox { Left = 200, Top = y, Width = 420, Text = wert ?? "" };
+            var bt = new Button { Text = "…", Left = 626, Top = y - 1, Width = 50, Height = 26 };
+            bt.Click += (s, a) =>
+            {
+                if (ordner)
+                {
+                    using (var d = new FolderBrowserDialog { SelectedPath = tb.Text }) if (d.ShowDialog(this) == DialogResult.OK) tb.Text = d.SelectedPath;
+                }
+                else
+                {
+                    using (var d = new OpenFileDialog { Filter = titel.Contains("Vorlage") ? "3MF-Projekt|*.3mf" : "Programm|*.exe" })
+                    {
+                        try { if (tb.Text.Length > 0) d.InitialDirectory = Path.GetDirectoryName(tb.Text); } catch (Exception) { }
+                        if (d.ShowDialog(this) == DialogResult.OK) tb.Text = d.FileName;
+                    }
+                }
+            };
+            Controls.Add(tb); Controls.Add(bt);
+            y += 32;
+            return tb;
+        }
+        NumericUpDown Zahl(string titel, double wert, decimal schritt, int stellen, int x, ref int y)
+        {
+            Controls.Add(new Label { Text = titel, Left = x, Top = y + 3, Width = 170 });
+            var n = new NumericUpDown { Left = x + 175, Top = y, Width = 110, Minimum = 0, Maximum = 100000, DecimalPlaces = stellen, Increment = schritt, TextAlign = HorizontalAlignment.Right };
+            n.Value = Math.Min(n.Maximum, Math.Max(n.Minimum, (decimal)wert));
+            Controls.Add(n); y += 32;
+            return n;
+        }
+
+        void Uebernehmen()
+        {
+            var st = bib.Einst;
+            st.Bibliothek = tBib.Text.Trim();
+            st.Ueberwacht = tUeb.Text.Trim();
+            st.Ueberwachen = cUeb.Checked;
+            st.SlicerExe = tSlicer.Text.Trim();
+            st.Vorlage3mf = tVorlage.Text.Trim();
+            st.Filament = (double)nFil.Value; st.Strom = (double)nStrom.Value; st.Watt = (double)nWatt.Value; st.Fehldruck = (double)nFehl.Value;
+            st.Verschleiss = (double)nVersch.Value; st.ArbeitMin = (double)nArbeit.Value; st.Stundenlohn = (double)nLohn.Value; st.Aufschlag = (double)nAuf.Value;
+            st.Mindestpreis = (double)nMin.Value; st.Runden = (double)nRund.Value;
+            st.Testversionen = cTest.Checked;
+            try { Programm.Autostart = cAuto.Checked; } catch (Exception) { }
+        }
+    }
+}
