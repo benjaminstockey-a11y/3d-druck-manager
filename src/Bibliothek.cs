@@ -609,6 +609,15 @@ namespace DruckManager
             else
             {
                 if (ext == ".obj" && !Prev3D.IsTextObj(quelle)) return;
+                if (IstGcode(quelle) && FindeQuellen(Path.GetFileName(quelle)).Count > 0)
+                {
+                    string sl = Path.Combine(Einst.Bibliothek, "_Slicer");
+                    Directory.CreateDirectory(sl);
+                    string zielG = FreierName(sl, Path.GetFileName(quelle));
+                    File.Move(quelle, zielG);
+                    if (!SlicerErgebnis(zielG)) Melde("G-Code ohne Gewichtsangabe: " + Path.GetFileName(quelle));
+                    return;
+                }
                 string schon = Doppelt(quelle);
                 if (schon != null) { InDoppelte(quelle); Melde(Path.GetFileName(quelle) + " ist schon in der Sammlung (" + schon + ")"); return; }
                 string ziel = FreierName(Einst.Bibliothek, Path.GetFileName(quelle));
@@ -714,6 +723,7 @@ namespace DruckManager
             string rel = voll.Substring(root.Length);
             if (rel.StartsWith("_Slicer\\", StringComparison.OrdinalIgnoreCase)) { SlicerErgebnis(voll); return; }
             if (Ausgeschlossen(rel)) return;
+            if (IstGcode(voll) && FindeQuellen(Path.GetFileName(voll)).Count > 0) { SlicerErgebnis(voll); return; }
             // eine Datei der Sammlung wurde gespeichert (z. B. im Slicer geslict und gespeichert) -> neu auswerten
             Eintrag e;
             lock (Sperre) e = Eintraege.FirstOrDefault(x => string.Equals(x.Datei, rel, StringComparison.OrdinalIgnoreCase));
@@ -725,30 +735,50 @@ namespace DruckManager
             if (e.Quelle == 1) Melde("Werte vom Slicer übernommen: " + e.Name);
         }
 
-        // Ergebnis einer geslicten Datei aus _Slicer auf die Originaldateien verteilen
-        void SlicerErgebnis(string voll)
+        // Zu welchen Sammlungs-Dateien gehoert eine geslicte Datei? Erst ueber die gemerkte Zuordnung,
+        // sonst ueber den Namen (G-Code heisst wie das Projekt, z. B. "Name_PLA_3h12m.gcode" oder "Name_plate_1.gcode").
+        public List<Eintrag> FindeQuellen(string name)
         {
-            double g, sek; Dictionary<string, int> objekte;
-            if (!Slicer.LeseSliceErgebnis(voll, out g, out sek, out objekte) || g <= 0) return;
-            string name = Path.GetFileName(voll);
             List<string> quellen = null;
+            string basis = Norm(Path.GetFileNameWithoutExtension(name));
             lock (Sperre)
             {
                 if (!Zuordnung.TryGetValue(name, out quellen))
                 {
-                    // G-Code heisst oft wie das Projekt, z. B. "Name_plate_1.gcode" oder "Name.gcode"
-                    string basis = Path.GetFileNameWithoutExtension(name).ToLowerInvariant();
+                    int best = 0;
                     foreach (var kv in Zuordnung)
                     {
-                        string k = Path.GetFileNameWithoutExtension(kv.Key).ToLowerInvariant();
-                        if (basis.StartsWith(k) || basis.StartsWith(k.Replace(' ', '_'))) { quellen = kv.Value; break; }
+                        string k = Norm(Path.GetFileNameWithoutExtension(kv.Key));
+                        if (k.Length > best && basis.StartsWith(k)) { quellen = kv.Value; best = k.Length; }
                     }
                 }
+                if (quellen != null) return Eintraege.Where(e => quellen.Contains(e.Datei, StringComparer.OrdinalIgnoreCase)).ToList();
+                // ueber den Dateinamen einer Datei in der Sammlung (laengster passender Name gewinnt)
+                Eintrag treffer = null; int len = 0;
+                foreach (var e in Eintraege)
+                {
+                    if (e.Endung == "GCODE" || e.Endung == "GCO") continue;
+                    string b = Norm(Path.GetFileNameWithoutExtension(e.Datei));
+                    if (b.Length >= 4 && b.Length > len && basis.StartsWith(b)) { treffer = e; len = b.Length; }
+                }
+                return treffer == null ? new List<Eintrag>() : new List<Eintrag> { treffer };
             }
-            if (quellen == null || quellen.Count == 0) return;
-            List<Eintrag> l;
-            lock (Sperre) l = Eintraege.Where(e => quellen.Contains(e.Datei, StringComparer.OrdinalIgnoreCase)).ToList();
-            if (l.Count == 0) return;
+        }
+        static string Norm(string s)
+        {
+            s = (s ?? "").ToLowerInvariant().Replace('+', ' ').Replace('_', ' ').Replace('-', ' ');
+            return Regex.Replace(s, @"\s+", " ").Trim();
+        }
+        static bool IstGcode(string p) { string x = Path.GetExtension(p).ToLowerInvariant(); return x == ".gcode" || x == ".gco"; }
+
+        // Ergebnis einer geslicten Datei aus _Slicer auf die Originaldateien verteilen
+        bool SlicerErgebnis(string voll)
+        {
+            double g, sek; Dictionary<string, int> objekte;
+            if (!Slicer.LeseSliceErgebnis(voll, out g, out sek, out objekte) || g <= 0) return false;
+            string name = Path.GetFileName(voll);
+            var l = FindeQuellen(name);
+            if (l.Count == 0) return false;
             // Anteil je Datei: geschaetztes Gewicht x Anzahl auf der Platte
             var anzahl = new Dictionary<Eintrag, int>();
             double summe = 0;
@@ -773,6 +803,7 @@ namespace DruckManager
             Speichern(); Feuer();
             Melde("Werte vom Slicer übernommen (" + name + "): " + string.Join(", ", l.Select(e => e.Name)));
             var h2 = SlicerWerte; if (h2 != null) h2(l);
+            return true;
         }
         public event Action<List<Eintrag>> SlicerWerte;
 
