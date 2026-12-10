@@ -471,6 +471,12 @@ namespace DruckManager
             if (druckbar.Count == 0) { MessageBox.Show(this, "Mit Profil öffnen geht nur bei STL, 3MF und OBJ.", Text); return; }
             var profil = Profil.Alle[Math.Max(0, cbProfil.SelectedIndex)];
             string titel = druckbar.Count == 1 ? Path.GetFileNameWithoutExtension(druckbar[0].Datei) : (druckbar[0].Projekt ?? "Projekt");
+            // eine einzelne 3MF mit Slicer-Daten: Farben/Bemalung behalten, nur Einstellungen tauschen
+            if (druckbar.Count == 1 && druckbar[0].Endung == "3MF" && Slicer.HatSlicerDaten(bib.Pfad(druckbar[0])))
+            {
+                Bauen3mf(druckbar[0], profil, chkStuetzen.Checked);
+                return;
+            }
             if (druckbar.Any(e => e.Endung == "3MF"))
             {
                 var r = MessageBox.Show(this, "Bei 3MF-Dateien werden nur die Modelle übernommen – Farben/Bemalung und Einstellungen des Erstellers gehen dabei verloren.\n\nTrotzdem mit dem Profil „" + profil.Name + "“ öffnen?\n(Nein = Datei unverändert öffnen)", Text, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
@@ -507,6 +513,23 @@ namespace DruckManager
                     string datei = Slicer.BaueProjekt(bib, l, profil, stuetzen, titel, out hinweis);
                     Slicer.Oeffne(bib.Einst, new[] { datei });
                     BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = "Geöffnet mit Profil „" + profil.Name + "“" + (stuetzen ? " + Stützen" : "") + ". " + hinweis; });
+                }
+                catch (Exception ex) { BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = ""; Fehler(ex); }); }
+            });
+            t.IsBackground = true; t.Start();
+        }
+
+        void Bauen3mf(Eintrag e, Profil profil, bool stuetzen)
+        {
+            Cursor = Cursors.WaitCursor; statusLabel.Text = "Übertrage Profil in die 3MF …";
+            var t = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    string hinweis;
+                    string datei = Slicer.ProfilIn3mf(bib, e, profil, stuetzen, out hinweis);
+                    Slicer.Oeffne(bib.Einst, new[] { datei });
+                    BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = "Geöffnet mit Farben und Profil „" + profil.Name + "“. " + hinweis; });
                 }
                 catch (Exception ex) { BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = ""; Fehler(ex); }); }
             });

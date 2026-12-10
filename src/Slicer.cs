@@ -275,6 +275,97 @@ namespace DruckManager
             settings["different_settings_to_system"] = liste;
         }
 
+        // ---------------- 3MF mit Farben/Bemalung behalten, nur Einstellungen tauschen
+        public static bool HatSlicerDaten(string drei) { return LeseSettings(drei) != null; }
+
+        static int AnzahlFilamente(Dictionary<string, object> s)
+        {
+            object o;
+            if (s.TryGetValue("filament_colour", out o) && o is System.Collections.ICollection) return ((System.Collections.ICollection)o).Count;
+            if (s.TryGetValue("filament_settings_id", out o) && o is System.Collections.ICollection) return ((System.Collections.ICollection)o).Count;
+            return 1;
+        }
+        static System.Collections.ArrayList Passe(System.Collections.ICollection liste, int n)
+        {
+            var r = new System.Collections.ArrayList();
+            object letzter = null;
+            foreach (object x in liste) { if (r.Count < n) r.Add(x); letzter = x; }
+            while (r.Count < n) r.Add(letzter);
+            return r;
+        }
+
+        public static string ProfilIn3mf(Bibliothek b, Eintrag e, Profil profil, bool stuetzen, out string hinweis)
+        {
+            hinweis = "";
+            string quelle = b.Pfad(e);
+            var orig = LeseSettings(quelle);
+            if (orig == null) throw new Exception("Diese 3MF enthält keine Slicer-Einstellungen.");
+            object pm; orig.TryGetValue("printer_model", out pm);
+            bool kobraX = pm != null && pm.ToString().ToLowerInvariant().Contains("kobra x");
+            Dictionary<string, object> neu;
+            if (kobraX) neu = orig;
+            else
+            {
+                string vinfo;
+                string vorlage = FindeVorlage(b, out vinfo);
+                if (vorlage == null) throw new Exception("Keine Kobra-X-Vorlage gefunden (eine im Slicer gespeicherte Kobra-X-3MF in der Sammlung).");
+                neu = LeseSettings(vorlage);
+                int nT = AnzahlFilamente(neu), nO = AnzahlFilamente(orig);
+                // alle Werte, die je Filament gespeichert sind, auf die Farbanzahl der Datei bringen
+                foreach (string k in new List<string>(neu.Keys))
+                {
+                    var c = neu[k] as System.Collections.ICollection;
+                    if (c == null || neu[k] is string) continue;
+                    if (k == "different_settings_to_system")
+                    {
+                        // [Prozess, Filament 1..n, Drucker]
+                        var alt = new System.Collections.ArrayList(c);
+                        if (alt.Count >= 2)
+                        {
+                            var r = new System.Collections.ArrayList();
+                            r.Add(alt[0]);
+                            for (int i = 0; i < nO; i++) r.Add(i + 1 < alt.Count - 1 ? alt[i + 1] : "");
+                            r.Add(alt[alt.Count - 1]);
+                            neu[k] = r;
+                        }
+                        continue;
+                    }
+                    if (nT > 1 && c.Count == nT && nO != nT) neu[k] = Passe(c, nO);
+                }
+                object farben;
+                if (orig.TryGetValue("filament_colour", out farben)) neu["filament_colour"] = farben;
+                hinweis = "Drucker auf Kobra X umgestellt (vorher: " + (pm ?? "unbekannt") + "), Farben übernommen. Bitte Filamente im Slicer kurz prüfen. ";
+            }
+            var geaendert = new List<string>();
+            foreach (var kv in profil.Werte) { neu[kv.Key] = kv.Value; geaendert.Add(kv.Key); }
+            neu["enable_support"] = stuetzen ? "1" : "0"; geaendert.Add("enable_support");
+            if (stuetzen) { neu["support_type"] = "tree(auto)"; geaendert.Add("support_type"); }
+            MarkiereGeaendert(neu, geaendert);
+
+            string ordner = Path.Combine(b.Einst.Bibliothek, "_Slicer");
+            Directory.CreateDirectory(ordner);
+            string ziel = Path.Combine(ordner, Bibliothek.Sauber(Path.GetFileNameWithoutExtension(e.Datei)) + " - " + profil.Name.Split(' ')[0] + (stuetzen ? " mit Stützen" : "") + ".3mf");
+            foreach (char ch in Path.GetInvalidFileNameChars()) if (ch != '\\' && ch != ':') ziel = ziel.Replace(ch.ToString(), "");
+            if (File.Exists(ziel)) File.Delete(ziel);
+
+            using (var zq = ZipFile.OpenRead(quelle))
+            using (var fs = new FileStream(ziel, FileMode.CreateNew))
+            using (var zz = new ZipArchive(fs, ZipArchiveMode.Create))
+            {
+                foreach (var en in zq.Entries)
+                {
+                    string n = en.FullName.Replace('\\', '/');
+                    string nl = n.ToLowerInvariant();
+                    // alte Slicer-Ergebnisse weglassen (passen nicht mehr zu den neuen Einstellungen)
+                    if (nl.EndsWith(".gcode") || nl.EndsWith(".gcode.md5") || nl == "metadata/slice_info.config") continue;
+                    if (nl == "metadata/project_settings.config") { Schreibe(zz, en.FullName, Js().Serialize(neu)); continue; }
+                    var ne = zz.CreateEntry(en.FullName, CompressionLevel.Optimal);
+                    using (var a = en.Open()) using (var z = ne.Open()) a.CopyTo(z);
+                }
+            }
+            return ziel;
+        }
+
         static string F(double v) { return v.ToString("0.######", IC); }
         static string Xml(string s) { return System.Security.SecurityElement.Escape(s ?? ""); }
         static string Uuid(int a, int b) { return string.Format("{0:x8}-{1:x4}-4000-8000-{2:x12}", a, b, (long)a * 1000 + b); }
