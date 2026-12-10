@@ -58,6 +58,7 @@ namespace DruckManager
                     bib.Starten();
                     try { fenster.BeginInvoke(new Action(() => bib.UeberwachungAn())); } catch (Exception) { bib.UeberwachungAn(); }
                     try { bib.BibliothekBeobachten(); } catch (Exception) { }
+                    try { bib.SlicerBeobachten(); } catch (Exception) { }
                     bib.DownloadsJetztPruefen();
                 });
                 t.IsBackground = true;

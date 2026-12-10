@@ -582,6 +582,7 @@ namespace DruckManager
         void Uebernehme(string quelle)
         {
             if (!File.Exists(quelle)) return;
+            if (ImSlicerOffen().Contains(quelle)) { Melde(Path.GetFileName(quelle) + " ist im Slicer offen – wird später übernommen"); return; }
             string ext = Path.GetExtension(quelle).ToLowerInvariant();
             Directory.CreateDirectory(Einst.Bibliothek);
             var neue = new List<Eintrag>();
@@ -779,6 +780,12 @@ namespace DruckManager
             string name = Path.GetFileName(voll);
             var l = FindeQuellen(name);
             if (l.Count == 0) return false;
+            Verteile(l, g, sek, objekte, name);
+            return true;
+        }
+
+        void Verteile(List<Eintrag> l, double g, double sek, Dictionary<string, int> objekte, string name)
+        {
             // Anteil je Datei: geschaetztes Gewicht x Anzahl auf der Platte
             var anzahl = new Dictionary<Eintrag, int>();
             double summe = 0;
@@ -803,9 +810,114 @@ namespace DruckManager
             Speichern(); Feuer();
             Melde("Werte vom Slicer übernommen (" + name + "): " + string.Join(", ", l.Select(e => e.Name)));
             var h2 = SlicerWerte; if (h2 != null) h2(l);
-            return true;
         }
         public event Action<List<Eintrag>> SlicerWerte;
+
+        // ================================================================ Live aus dem Slicer (ohne Speichern/Export)
+        // Anycubic Slicer Next legt beim Slicen den G-Code in %TEMP%\anycubicslicer_model\...\Metadata\.<pid>.0.gcode ab,
+        // daneben origin.txt mit dem Pfad der geoeffneten Datei.
+        FileSystemWatcher tempWaechter;
+        readonly Dictionary<string, DateTime> tempGcodes = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        System.Threading.Timer tempTimer;
+        public static string SlicerTemp { get { return Path.Combine(Path.GetTempPath(), "anycubicslicer_model"); } }
+
+        public void SlicerBeobachten()
+        {
+            try
+            {
+                if (tempWaechter != null) { tempWaechter.EnableRaisingEvents = false; tempWaechter.Dispose(); tempWaechter = null; }
+                Directory.CreateDirectory(SlicerTemp);
+                tempWaechter = new FileSystemWatcher(SlicerTemp, "*.gcode");
+                tempWaechter.IncludeSubdirectories = true;
+                tempWaechter.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size;
+                FileSystemEventHandler h = (s, a) => { lock (tempGcodes) tempGcodes[a.FullPath] = DateTime.Now; };
+                tempWaechter.Changed += h; tempWaechter.Created += h;
+                tempWaechter.Renamed += (s, a) => { lock (tempGcodes) tempGcodes[a.FullPath] = DateTime.Now; };
+                tempWaechter.EnableRaisingEvents = true;
+                if (tempTimer == null) tempTimer = new System.Threading.Timer(_ => PruefeTempGcodes(), null, 3000, 3000);
+            }
+            catch (Exception ex) { Melde("Slicer-Ordner kann nicht beobachtet werden: " + ex.Message); }
+        }
+
+        void PruefeTempGcodes()
+        {
+            var fertig = new List<string>();
+            lock (tempGcodes)
+                foreach (var kv in tempGcodes.ToList())
+                {
+                    if ((DateTime.Now - kv.Value).TotalSeconds < 5) continue;
+                    tempGcodes.Remove(kv.Key);
+                    if (File.Exists(kv.Key)) fertig.Add(kv.Key);
+                }
+            foreach (string f in fertig)
+            {
+                try { LiveSlice(f); } catch (Exception ex) { Melde("Slicer-Werte nicht lesbar: " + ex.Message); }
+            }
+        }
+
+        static string OriginZu(string gcode)
+        {
+            // ...\<Projektordner>\Metadata\.x.gcode -> ...\<Projektordner>\origin.txt
+            string d = Path.GetDirectoryName(gcode);
+            for (int i = 0; i < 3 && d != null; i++)
+            {
+                string o = Path.Combine(d, "origin.txt");
+                if (File.Exists(o)) { try { return File.ReadAllText(o, Encoding.UTF8).Trim(); } catch (Exception) { return null; } }
+                d = Path.GetDirectoryName(d);
+            }
+            return null;
+        }
+
+        void LiveSlice(string gcode)
+        {
+            string origin = OriginZu(gcode);
+            if (string.IsNullOrEmpty(origin)) return;
+            double g, sek; int instanzen = 1;
+            using (var fs = new FileStream(gcode, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var r = new StreamReader(fs, Encoding.UTF8)) Kosten.GcodeInfo(r, out g, out sek);
+            if (g <= 0) return;
+            try
+            {
+                foreach (string zeile in File.ReadLines(gcode).Take(40))
+                {
+                    var m = Regex.Match(zeile, @"^;\s*model_instances:\s*(\d+)");
+                    if (m.Success) { int.TryParse(m.Groups[1].Value, out instanzen); break; }
+                }
+            }
+            catch (Exception) { }
+            // Quelle bestimmen: Datei in der Sammlung, Datei in _Slicer (Zuordnung) oder ueber den Namen
+            List<Eintrag> l = new List<Eintrag>();
+            string root = Einst.Bibliothek.TrimEnd('\\') + "\\";
+            if (origin.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            {
+                string rel = origin.Substring(root.Length);
+                lock (Sperre) { var e = Eintraege.FirstOrDefault(x => string.Equals(x.Datei, rel, StringComparison.OrdinalIgnoreCase)); if (e != null) l.Add(e); }
+            }
+            if (l.Count == 0) l = FindeQuellen(Path.GetFileName(origin));
+            if (l.Count == 0) { Melde("Geslict: " + Path.GetFileName(origin) + " – keine passende Datei in der Sammlung"); return; }
+            Dictionary<string, int> objekte = null;
+            if (l.Count == 1 && instanzen > 1) objekte = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { { l[0].Name, instanzen } };
+            Verteile(l, g, sek, objekte, Path.GetFileName(origin));
+        }
+
+        // Dateien, die der Slicer gerade offen hat (laufende Projekte im Temp-Ordner)
+        public static HashSet<string> ImSlicerOffen()
+        {
+            var r = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!Directory.Exists(SlicerTemp)) return r;
+                foreach (string o in Directory.GetFiles(SlicerTemp, "origin.txt", SearchOption.AllDirectories))
+                {
+                    string d = Path.GetDirectoryName(o);
+                    if (!File.Exists(Path.Combine(d, "lock.txt"))) continue;
+                    if ((DateTime.Now - Directory.GetLastWriteTime(d)).TotalDays > 2) continue;
+                    try { r.Add(File.ReadAllText(o, Encoding.UTF8).Trim()); } catch (Exception) { }
+                }
+            }
+            catch (Exception) { }
+            return r;
+        }
 
         // ---------------- Bearbeiten durch den Benutzer
         public void SetzeProjekt(IEnumerable<Eintrag> l, string projekt)
