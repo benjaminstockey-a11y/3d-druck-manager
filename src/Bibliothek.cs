@@ -68,12 +68,12 @@ namespace DruckManager
     {
         public double Filament, Strom, Verschleiss, Arbeit, Selbstkosten, Material, Verkauf, Gewinn;
         public static Preis Rechne(double g, double s, Einstellungen p) { return Rechne(g, s, p, 1); }
-        // stueckProDruck: so viele Teile laufen in einem Druck – die Arbeitszeit wird auf sie verteilt
+        // Arbeitszeit zaehlt fuer jedes Stueck voll (mehr Teile = mehr Arbeit); stueckProDruck nur noch fuer Gesamtpreise
         public static Preis Rechne(double g, double s, Einstellungen p, double stueckProDruck)
         {
             var x = new Preis();
             double h = s / 3600.0;
-            if (stueckProDruck < 1) stueckProDruck = 1;
+            stueckProDruck = 1;
             x.Filament = g / 1000.0 * p.Filament * (1 + p.Fehldruck / 100.0);
             x.Strom = h * p.Watt / 1000.0 * p.Strom;
             x.Verschleiss = h * p.Verschleiss;

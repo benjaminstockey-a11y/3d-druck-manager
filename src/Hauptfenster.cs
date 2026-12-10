@@ -425,9 +425,9 @@ namespace DruckManager
             var druckbarImProjekt = imProjekt.Where(x => x.Quelle > 0 && (x.Endung == "STL" || x.Endung == "OBJ")).ToList();
             if (druckbarImProjekt.Count > 1)
             {
-                // alle Teile in einem Druck: Gewicht und Zeit addieren, Arbeitszeit nur einmal
-                var pp = Preis.Rechne(druckbarImProjekt.Sum(x => x.Gramm), druckbarImProjekt.Sum(x => x.Sekunden), bib.Einst);
-                projektPreis = "\nAlle " + druckbarImProjekt.Count + " Teile in einem Druck: " + (druckbarImProjekt.Any(x => x.Quelle == 2) ? "≈ " : "") + Fmt.Eur(pp.Verkauf);
+                // alle Teile zusammen: Summe der Einzelpreise (jedes Teil mit seiner Arbeitszeit)
+                double summe = druckbarImProjekt.Sum(x => Preis.Rechne(x.Gramm, x.Sekunden, bib.Einst).Verkauf);
+                projektPreis = "\nAlle " + druckbarImProjekt.Count + " Teile zusammen: " + (druckbarImProjekt.Any(x => x.Quelle == 2) ? "≈ " : "") + Fmt.Eur(summe);
             }
             lProjekt.Text = "Projekt: " + e.Projekt + (n > 1 ? "  (" + n + " Dateien)" : "");
             lProjektPreis.Text = projektPreis.TrimStart('\n');
@@ -451,7 +451,7 @@ namespace DruckManager
                 int stk = (int)nStueck.Value;
                 var x = Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst, stk);
                 lKosten.Text = string.Format("Filament (+{0:0} % Fehldrucke)\nStrom\nVerschleiß Drucker\n{1}\nSelbstkosten je Stück", bib.Einst.Fehldruck,
-                    stk > 1 ? string.Format("Arbeitszeit ({0:0} min ÷ {1} Stück)", bib.Einst.ArbeitMin, stk) : string.Format("Arbeitszeit ({0:0} min)", bib.Einst.ArbeitMin));
+                    string.Format("Arbeitszeit ({0:0} min)", bib.Einst.ArbeitMin));
                 lKostenW.Text = Fmt.Eur(x.Filament) + "\n" + Fmt.Eur(x.Strom) + "\n" + Fmt.Eur(x.Verschleiss) + "\n" + Fmt.Eur(x.Arbeit) + "\n" + Fmt.Eur(x.Selbstkosten);
                 lVerkaufTitel.Text = "Verkauf je Stück (Gewinn " + Fmt.Eur(x.Gewinn) + ")";
                 lVerkauf.Text = pre + Fmt.Eur(x.Verkauf) + (stk > 1 ? "  · " + stk + " St. " + Fmt.Eur(x.Verkauf * stk) : "");
