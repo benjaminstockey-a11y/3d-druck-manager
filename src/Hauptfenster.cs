@@ -269,9 +269,14 @@ namespace DruckManager
             string q = (suche.Text ?? "").Trim().ToLowerInvariant();
             List<Eintrag> l;
             lock (bib.Sperre) l = bib.Eintraege.ToList();
-            if (sel != null && sel.StartsWith(NEU)) l = l.Where(e => (DateTime.Now - e.Hinzu).TotalDays <= 7).ToList();
+            if (q.Length > 0)
+            {
+                // Suche gilt immer fuer die ganze Sammlung, egal welches Projekt links gewaehlt ist; mehrere Woerter = alle muessen vorkommen
+                string[] woerter = q.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                l = l.Where(e => { string t = (e.Datei + " " + (e.Projekt ?? "")).ToLowerInvariant().Replace('+', ' ').Replace('_', ' '); return woerter.All(w => t.Contains(w)); }).ToList();
+            }
+            else if (sel != null && sel.StartsWith(NEU)) l = l.Where(e => (DateTime.Now - e.Hinzu).TotalDays <= 7).ToList();
             else if (sel != null && sel != ALLE) { string p = ProjektVon(sel); l = l.Where(e => string.Equals(e.Projekt ?? "", p, StringComparison.OrdinalIgnoreCase)).ToList(); }
-            if (q.Length > 0) l = l.Where(e => e.Datei.ToLowerInvariant().Contains(q) || (e.Projekt ?? "").ToLowerInvariant().Contains(q)).ToList();
             switch (sortierung.SelectedIndex)
             {
                 case 1: l = l.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); break;
