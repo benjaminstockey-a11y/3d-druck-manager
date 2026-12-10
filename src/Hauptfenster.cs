@@ -272,7 +272,7 @@ namespace DruckManager
             if (q.Length > 0)
             {
                 // Suche gilt immer fuer die ganze Sammlung, egal welches Projekt links gewaehlt ist; mehrere Woerter = alle muessen vorkommen
-                string[] woerter = q.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                string[] woerter = q.Replace('+', ' ').Replace('_', ' ').Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 l = l.Where(e => { string t = (e.Datei + " " + (e.Projekt ?? "")).ToLowerInvariant().Replace('+', ' ').Replace('_', ' '); return woerter.All(w => t.Contains(w)); }).ToList();
             }
             else if (sel != null && sel.StartsWith(NEU)) l = l.Where(e => (DateTime.Now - e.Hinzu).TotalDays <= 7).ToList();
