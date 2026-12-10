@@ -24,7 +24,7 @@ namespace DruckManager
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
         Panel details; PictureBox grossBild; Label lName, lProjekt, lWerte, lKosten, lKostenW, lVerkauf, lVerkaufTitel, lGrund, lQuelle;
-        ComboBox cbProfil; CheckBox chkStuetzen; NumericUpDown nStueck; Label lStueck, lProjektPreis; bool stueckSetzen; Button bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben;
+        ComboBox cbProfil; CheckBox chkStuetzen; NumericUpDown nStueck; Label lStueck, lProjektPreis, lSelbst, lSelbstW, lAuf, lAufW, lGesamt; bool stueckSetzen; Button bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben;
         NotifyIcon tray;
 
         List<Eintrag> sichtbar = new List<Eintrag>();
@@ -191,30 +191,36 @@ namespace DruckManager
             lProjekt = Lab(244, 9f, FontStyle.Regular, Color.DimGray, 20);
             lWerte = Lab(266, 9.5f, FontStyle.Regular, Color.Black, 56);
             lQuelle = Lab(322, 8.5f, FontStyle.Italic, Orange, 30);
-            lKosten = Lab(354, 9.5f, FontStyle.Regular, Color.Black, 92); lKosten.Width = 230;
-            lKostenW = Lab(354, 9.5f, FontStyle.Regular, Color.Black, 92); lKostenW.Left = 244; lKostenW.Width = 110; lKostenW.TextAlign = ContentAlignment.TopRight;
-            lVerkaufTitel = Lab(448, 9f, FontStyle.Regular, Gruen, 18); lVerkaufTitel.Width = 250;
-            lVerkauf = Lab(466, 20f, FontStyle.Bold, Gruen, 40); lVerkauf.Width = 250;
-            lStueck = Lab(448, 8.5f, FontStyle.Regular, Color.DimGray, 18); lStueck.Left = 270; lStueck.Width = 84; lStueck.Text = "Stück/Druck"; lStueck.TextAlign = ContentAlignment.TopRight;
-            nStueck = new NumericUpDown { Left = 294, Top = 470, Width = 60, Minimum = 1, Maximum = 200, Value = 1, TextAlign = HorizontalAlignment.Right };
+            lKosten = Lab(354, 9.5f, FontStyle.Regular, Color.Black, 72); lKosten.Width = 230;
+            lKostenW = Lab(354, 9.5f, FontStyle.Regular, Color.Black, 72); lKostenW.Left = 244; lKostenW.Width = 110; lKostenW.TextAlign = ContentAlignment.TopRight;
+            var sepK = new Label { Left = 14, Top = 428, Width = 340, Height = 1, BackColor = Color.Gray }; details.Controls.Add(sepK);
+            lSelbst = Lab(432, 9.5f, FontStyle.Bold, Color.Black, 19); lSelbst.Width = 230;
+            lSelbstW = Lab(432, 9.5f, FontStyle.Bold, Color.Black, 19); lSelbstW.Left = 244; lSelbstW.Width = 110; lSelbstW.TextAlign = ContentAlignment.TopRight;
+            lAuf = Lab(451, 9.5f, FontStyle.Regular, Color.DimGray, 36); lAuf.Width = 230;
+            lAufW = Lab(451, 9.5f, FontStyle.Regular, Color.DimGray, 36); lAufW.Left = 244; lAufW.Width = 110; lAufW.TextAlign = ContentAlignment.TopRight;
+            lVerkaufTitel = Lab(490, 9f, FontStyle.Regular, Gruen, 18); lVerkaufTitel.Width = 250;
+            lVerkauf = Lab(508, 20f, FontStyle.Bold, Gruen, 40); lVerkauf.Width = 250;
+            lStueck = Lab(490, 8.5f, FontStyle.Regular, Color.DimGray, 18); lStueck.Left = 270; lStueck.Width = 84; lStueck.Text = "Stück/Druck"; lStueck.TextAlign = ContentAlignment.TopRight;
+            nStueck = new NumericUpDown { Left = 294, Top = 512, Width = 60, Minimum = 1, Maximum = 200, Value = 1, TextAlign = HorizontalAlignment.Right };
             nStueck.ValueChanged += (s, a) => { if (!stueckSetzen && aktuell != null) ZeigeDetails(aktuell, true); };
             nStueck.TextChanged += (s, a) => { int v; if (int.TryParse(nStueck.Text, out v) && v >= 1 && v <= 200 && v != nStueck.Value) nStueck.Value = v; };
             details.Controls.Add(nStueck);
-            lProjektPreis = Lab(508, 9f, FontStyle.Regular, Gruen, 20);
-            var trenn = new Label { Left = 14, Top = 530, Width = 340, Height = 1, BackColor = Color.LightGray }; details.Controls.Add(trenn);
-            var lDruck = Lab(536, 10f, FontStyle.Bold, Dunkel, 22); lDruck.Text = "Drucken";
-            cbProfil = new ComboBox { Left = 14, Top = 560, Width = 340, DropDownStyle = ComboBoxStyle.DropDownList };
+            lGesamt = Lab(550, 9.5f, FontStyle.Bold, Gruen, 20);
+            lProjektPreis = Lab(570, 9f, FontStyle.Regular, Gruen, 20);
+            var trenn = new Label { Left = 14, Top = 594, Width = 340, Height = 1, BackColor = Color.LightGray }; details.Controls.Add(trenn);
+            var lDruck = Lab(600, 10f, FontStyle.Bold, Dunkel, 22); lDruck.Text = "Drucken";
+            cbProfil = new ComboBox { Left = 14, Top = 624, Width = 340, DropDownStyle = ComboBoxStyle.DropDownList };
             foreach (var p in Profil.Alle) cbProfil.Items.Add(p.Name);
             cbProfil.SelectedIndexChanged += (s, a) => { if (cbProfil.SelectedIndex >= 0) lGrund.Text = Profil.Alle[cbProfil.SelectedIndex].Beschreibung + (vorschlagText.Length > 0 ? "\nVorschlag: " + vorschlagText : ""); };
             details.Controls.Add(cbProfil);
-            chkStuetzen = new CheckBox { Left = 14, Top = 587, Width = 340, Text = "Stützen (Baumstützen automatisch)" };
+            chkStuetzen = new CheckBox { Left = 14, Top = 651, Width = 340, Text = "Stützen (Baumstützen automatisch)" };
             details.Controls.Add(chkStuetzen);
-            lGrund = Lab(612, 8.5f, FontStyle.Regular, Color.DimGray, 60);
-            bProfil = Btn("▶ Mit diesem Profil im Slicer öffnen", 674, (s, a) => MitProfil(Auswahl()), true);
-            bProjekt = Btn("▶ Ganzes Projekt mit Profil öffnen", 712, (s, a) => ProjektMitProfil(aktuell == null ? null : aktuell.Projekt), false);
-            bOeffnen = Btn("Im Slicer öffnen (Datei unverändert)", 750, (s, a) => OeffneOriginal(), false);
-            bVerschieben = Btn("In anderes Projekt verschieben …", 788, (s, a) => Verschieben(), false);
-            bOrdner = Btn("Im Ordner zeigen", 826, (s, a) => ImOrdner(), false);
+            lGrund = Lab(676, 8.5f, FontStyle.Regular, Color.DimGray, 60);
+            bProfil = Btn("▶ Mit diesem Profil im Slicer öffnen", 738, (s, a) => MitProfil(Auswahl()), true);
+            bProjekt = Btn("▶ Ganzes Projekt mit Profil öffnen", 776, (s, a) => ProjektMitProfil(aktuell == null ? null : aktuell.Projekt), false);
+            bOeffnen = Btn("Im Slicer öffnen (Datei unverändert)", 814, (s, a) => OeffneOriginal(), false);
+            bVerschieben = Btn("In anderes Projekt verschieben …", 852, (s, a) => Verschieben(), false);
+            bOrdner = Btn("Im Ordner zeigen", 890, (s, a) => ImOrdner(), false);
             ZeigeDetails(null);
         }
         string vorschlagText = "";
@@ -409,7 +415,7 @@ namespace DruckManager
             if (!da)
             {
                 lName.Text = "Keine Datei ausgewählt"; lProjekt.Text = ""; lProjektPreis.Text = ""; lWerte.Text = "Links ein Projekt wählen, dann eine Datei anklicken."; lQuelle.Text = "";
-                lKosten.Text = ""; lKostenW.Text = ""; lVerkauf.Text = ""; lVerkaufTitel.Text = ""; lGrund.Text = ""; vorschlagText = "";
+                lKosten.Text = ""; lKostenW.Text = ""; lSelbst.Text = ""; lSelbstW.Text = ""; lAuf.Text = ""; lAufW.Text = ""; lGesamt.Text = ""; lVerkauf.Text = ""; lVerkaufTitel.Text = ""; lGrund.Text = ""; vorschlagText = "";
                 return;
             }
             try
@@ -434,13 +440,13 @@ namespace DruckManager
             string groesse = e.GX > 0 ? string.Format("{0:0} × {1:0} × {2:0} mm", e.GX, e.GY, e.GZ) : "–";
             if (!e.Analysiert)
             {
-                lWerte.Text = "Wird gerade ausgewertet …"; lQuelle.Text = ""; lKosten.Text = ""; lKostenW.Text = ""; lVerkauf.Text = ""; lVerkaufTitel.Text = "";
+                lWerte.Text = "Wird gerade ausgewertet …"; lQuelle.Text = ""; lKosten.Text = ""; lKostenW.Text = ""; lSelbst.Text = ""; lSelbstW.Text = ""; lAuf.Text = ""; lAufW.Text = ""; lGesamt.Text = ""; lVerkauf.Text = ""; lVerkaufTitel.Text = "";
             }
             else if (e.Quelle == 0)
             {
                 lWerte.Text = "Größe: " + groesse + "\nGewicht/Druckzeit: nicht ermittelbar";
                 lQuelle.Text = e.Endung == "STEP" || e.Endung == "STP" ? "STEP-Datei: erst im Slicer oder in Fusion öffnen." : "Keine Werte (z. B. unplausible Modellgröße).";
-                lKosten.Text = ""; lKostenW.Text = ""; lVerkauf.Text = ""; lVerkaufTitel.Text = "";
+                lKosten.Text = ""; lKostenW.Text = ""; lSelbst.Text = ""; lSelbstW.Text = ""; lAuf.Text = ""; lAufW.Text = ""; lGesamt.Text = ""; lVerkauf.Text = ""; lVerkaufTitel.Text = "";
             }
             else
             {
@@ -450,12 +456,17 @@ namespace DruckManager
                 lQuelle.ForeColor = Orange;
                 int stk = (int)nStueck.Value;
                 var x = Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst, stk);
-                lKosten.Text = string.Format("Filament (+{0:0} % Fehldrucke)\nStrom\nVerschleiß Drucker\n{1}\nSelbstkosten je Stück", bib.Einst.Fehldruck,
-                    string.Format("Arbeitszeit ({0:0} min)", bib.Einst.ArbeitMin));
-                lKostenW.Text = Fmt.Eur(x.Filament) + "\n" + Fmt.Eur(x.Strom) + "\n" + Fmt.Eur(x.Verschleiss) + "\n" + Fmt.Eur(x.Arbeit) + "\n" + Fmt.Eur(x.Selbstkosten);
+                lKosten.Text = string.Format("Filament (+{0:0} % Fehldrucke)\nStrom\nVerschleiß Drucker\nArbeitszeit ({1:0} min)", bib.Einst.Fehldruck, bib.Einst.ArbeitMin);
+                lKostenW.Text = Fmt.Eur(x.Filament) + "\n" + Fmt.Eur(x.Strom) + "\n" + Fmt.Eur(x.Verschleiss) + "\n" + Fmt.Eur(x.Arbeit);
+                lSelbst.Text = "= Selbstkosten je Stück"; lSelbstW.Text = Fmt.Eur(x.Selbstkosten);
+                double aufschlag = x.Selbstkosten * bib.Einst.Aufschlag / 100.0;
+                double rest = x.Verkauf - x.Selbstkosten - aufschlag;
+                bool mindest = x.Verkauf <= bib.Einst.Mindestpreis + 0.001 && x.Selbstkosten + aufschlag < bib.Einst.Mindestpreis;
+                lAuf.Text = string.Format("+ {0:0} % Gewinnaufschlag\n", bib.Einst.Aufschlag) + (mindest ? "+ bis zum Mindestpreis" : "+ aufgerundet auf " + Fmt.Eur(bib.Einst.Runden).Replace(" €", "") + " €");
+                lAufW.Text = Fmt.Eur(aufschlag) + "\n" + Fmt.Eur(rest);
                 lVerkaufTitel.Text = "Verkauf je Stück (Gewinn " + Fmt.Eur(x.Gewinn) + ")";
-                lVerkauf.Text = pre + Fmt.Eur(x.Verkauf) + (stk > 1 ? "  · " + stk + " St. " + Fmt.Eur(x.Verkauf * stk) : "");
-                if (stk > 1) lVerkauf.Font = new Font("Segoe UI", 14f, FontStyle.Bold); else lVerkauf.Font = new Font("Segoe UI", 20f, FontStyle.Bold);
+                lVerkauf.Text = pre + Fmt.Eur(x.Verkauf);
+                lGesamt.Text = stk > 1 ? string.Format("{0} Stück: {1}{2} – Gewinn gesamt {3}", stk, pre, Fmt.Eur(x.Verkauf * stk), Fmt.Eur(x.Gewinn * stk)) : "";
             }
             bool st; string grund;
             int vi = Profil.Vorschlag(e, out st, out grund);
