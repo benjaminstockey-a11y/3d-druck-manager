@@ -8,7 +8,7 @@ namespace DruckManager
     public class EinstellungenFenster : Form
     {
         readonly Bibliothek bib;
-        TextBox tBib, tUeb, tSlicer, tVorlage;
+        TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere;
         CheckBox cUeb, cAuto, cTest;
         NumericUpDown nFil, nStrom, nWatt, nFehl, nVersch, nArbeit, nLohn, nAuf, nMin, nRund;
 
@@ -19,13 +19,19 @@ namespace DruckManager
             Font = new Font("Segoe UI", 9.5f);
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            Width = 720; Height = 690;
+            Width = 720; Height = 790;
             var st = b.Einst;
             int y = 14;
             Titel("Ordner", ref y);
             tBib = Pfad("Sammlung (Bibliothek):", st.Bibliothek, true, ref y);
-            tUeb = Pfad("Überwachter Ordner:", st.Ueberwacht, true, ref y);
-            cUeb = new CheckBox { Left = 200, Top = y, Width = 480, Text = "Neue 3D-Dateien und ZIPs von dort automatisch in die Sammlung verschieben", Checked = st.Ueberwachen };
+            tUeb = Pfad("Downloads-Ordner:", st.Ueberwacht, true, ref y);
+            Controls.Add(new Label { Text = "Weitere Speicherorte\n(einer pro Zeile,\nmit Unterordnern):", Left = 14, Top = y + 3, Width = 185, Height = 60 });
+            tWeitere = new TextBox { Left = 200, Top = y, Width = 420, Height = 82, Multiline = true, ScrollBars = ScrollBars.Vertical, WordWrap = false,
+                Text = string.Join("\r\n", st.WeitereOrdner ?? Einstellungen.StandardWeitere()) };
+            var bW = new Button { Text = "+", Left = 626, Top = y - 1, Width = 50, Height = 26 };
+            bW.Click += (s, a) => { using (var d = new FolderBrowserDialog()) if (d.ShowDialog(this) == DialogResult.OK) tWeitere.AppendText((tWeitere.Text.Length > 0 && !tWeitere.Text.EndsWith("\n") ? "\r\n" : "") + d.SelectedPath); };
+            Controls.Add(tWeitere); Controls.Add(bW); y += 90;
+            cUeb = new CheckBox { Left = 200, Top = y, Width = 480, Text = "Neue 3D-Dateien von diesen Orten automatisch in die Sammlung verschieben", Checked = st.Ueberwachen };
             Controls.Add(cUeb); y += 30;
 
             Titel("Slicer", ref y);
@@ -118,6 +124,8 @@ namespace DruckManager
             st.Bibliothek = tBib.Text.Trim();
             st.Ueberwacht = tUeb.Text.Trim();
             st.Ueberwachen = cUeb.Checked;
+            st.WeitereOrdner = new System.Collections.Generic.List<string>();
+            foreach (string z in tWeitere.Lines) if (z.Trim().Length > 0 && !st.WeitereOrdner.Contains(z.Trim())) st.WeitereOrdner.Add(z.Trim());
             st.SlicerExe = tSlicer.Text.Trim();
             st.Vorlage3mf = tVorlage.Text.Trim();
             st.Filament = (double)nFil.Value; st.Strom = (double)nStrom.Value; st.Watt = (double)nWatt.Value; st.Fehldruck = (double)nFehl.Value;

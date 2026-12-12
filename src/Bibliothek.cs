@@ -35,6 +35,7 @@ namespace DruckManager
     {
         public string Bibliothek { get; set; }
         public string Ueberwacht { get; set; }
+        public List<string> WeitereOrdner { get; set; }   // ebenfalls ueberwacht (mit Unterordnern), null = Standard
         public string SlicerExe { get; set; }
         public string Vorlage3mf { get; set; }
         public double Filament { get; set; }
@@ -61,7 +62,18 @@ namespace DruckManager
             e.Filament = 20; e.Strom = 0.35; e.Watt = 150; e.Fehldruck = 10; e.Verschleiss = 0.30;
             e.ArbeitMin = 10; e.Stundenlohn = 15; e.Aufschlag = 50; e.Mindestpreis = 3; e.Runden = 0.5;
             e.Ueberwachen = true;
+            e.WeitereOrdner = StandardWeitere();
             return e;
+        }
+        // Orte, an denen man sonst 3D-Dateien speichert: Desktop, Dokumente, 3D-Objekte, Bilder
+        public static List<string> StandardWeitere()
+        {
+            var l = new List<string> {
+                Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "3D Objects"),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) };
+            return l.Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
     }
 
@@ -497,7 +509,7 @@ namespace DruckManager
         }
 
         // ---------------- Downloads-Ueberwachung
-        FileSystemWatcher waechter;
+        readonly List<FileSystemWatcher> waechterListe = new List<FileSystemWatcher>();
         readonly Dictionary<string, DateTime> wartend = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         System.Threading.Timer pruefTimer;
         Eintrag letzterImport; DateTime letzterImportZeit = DateTime.MinValue;
@@ -505,19 +517,34 @@ namespace DruckManager
         public void UeberwachungAn()
         {
             UeberwachungAus();
-            if (!Einst.Ueberwachen || !Directory.Exists(Einst.Ueberwacht)) return;
-            waechter = new FileSystemWatcher(Einst.Ueberwacht);
-            waechter.IncludeSubdirectories = false;
-            waechter.NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite;
-            waechter.Created += (s, a) => Merke(a.FullPath);
-            waechter.Renamed += (s, a) => Merke(a.FullPath);
-            waechter.Changed += (s, a) => Merke(a.FullPath);
-            waechter.EnableRaisingEvents = true;
+            if (!Einst.Ueberwachen) return;
+            if (Einst.WeitereOrdner == null) Einst.WeitereOrdner = Einstellungen.StandardWeitere();
+            var ordner = new List<string>();
+            if (!string.IsNullOrEmpty(Einst.Ueberwacht)) ordner.Add(Einst.Ueberwacht);
+            ordner.AddRange(Einst.WeitereOrdner);
+            foreach (string o in ordner.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!Directory.Exists(o)) continue;
+                try
+                {
+                    var w = new FileSystemWatcher(o);
+                    w.IncludeSubdirectories = true;
+                    w.InternalBufferSize = 64 * 1024;
+                    w.NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite;
+                    w.Created += (s, a) => Merke(a.FullPath);
+                    w.Renamed += (s, a) => Merke(a.FullPath);
+                    w.Changed += (s, a) => Merke(a.FullPath);
+                    w.EnableRaisingEvents = true;
+                    waechterListe.Add(w);
+                }
+                catch (Exception) { }
+            }
             pruefTimer = new System.Threading.Timer(_ => PruefeWartende(), null, 2000, 2000);
         }
         public void UeberwachungAus()
         {
-            if (waechter != null) { waechter.EnableRaisingEvents = false; waechter.Dispose(); waechter = null; }
+            foreach (var w in waechterListe) { try { w.EnableRaisingEvents = false; w.Dispose(); } catch (Exception) { } }
+            waechterListe.Clear();
             if (pruefTimer != null) { pruefTimer.Dispose(); pruefTimer = null; }
         }
         // Downloads-Ordner einmal komplett pruefen (Knopf im Programm)
@@ -537,9 +564,24 @@ namespace DruckManager
             if (e == ".crdownload" || e == ".tmp" || e == ".part" || e == ".partial") return false;
             return Analyse.IstEndung3D(f) || e == ".zip";
         }
+        // Datei aus einem ueberwachten Ordner uebernehmen? (Sammlung selbst, Programmdaten usw. nie)
+        bool Erlaubt(string f)
+        {
+            if (!Kandidat(f)) return false;
+            string bib = (Einst.Bibliothek ?? "").TrimEnd('\\') + "\\";
+            if (bib.Length > 1 && f.StartsWith(bib, StringComparison.OrdinalIgnoreCase)) return false;
+            string l = f.ToLowerInvariant();
+            foreach (string t in new[] { "\\appdata\\", "\\$recycle.bin\\", "\\.git\\", "\\node_modules\\", "\\programs\\3d-druck-manager\\" })
+                if (l.Contains(t)) return false;
+            if (Path.GetFileName(f).StartsWith("~") || Path.GetFileName(f).StartsWith(".")) return false;
+            // ZIPs nur aus dem Downloads-Ordner selbst (anderswo sind ZIPs meist etwas anderes)
+            if (Path.GetExtension(f).ToLowerInvariant() == ".zip")
+                return string.Equals(Path.GetDirectoryName(f).TrimEnd('\\'), (Einst.Ueberwacht ?? "").TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+            return true;
+        }
         void Merke(string f)
         {
-            if (!Kandidat(f)) return;
+            if (!Erlaubt(f)) return;
             lock (wartend) wartend[f] = DateTime.Now;
         }
         void PruefeWartende()
@@ -600,7 +642,7 @@ namespace DruckManager
         void Uebernehme(string quelle)
         {
             if (!File.Exists(quelle)) return;
-            if (ImSlicerOffen().Contains(quelle)) { Melde(Path.GetFileName(quelle) + " ist im Slicer offen – wird später übernommen"); return; }
+            if (ImSlicerOffen().Contains(quelle)) { Melde(Path.GetFileName(quelle) + " ist im Slicer offen – wird später übernommen"); lock (wartend) wartend[quelle] = DateTime.Now.AddMinutes(1); return; }
             string ext = Path.GetExtension(quelle).ToLowerInvariant();
             Directory.CreateDirectory(Einst.Bibliothek);
             var neue = new List<Eintrag>();
@@ -637,9 +679,25 @@ namespace DruckManager
                     if (!SlicerErgebnis(zielG)) Melde("G-Code ohne Gewichtsangabe: " + Path.GetFileName(quelle));
                     return;
                 }
+                string name = SchoenerName(Path.GetFileName(quelle));
+                string herkunft = Path.GetDirectoryName(quelle);
+                bool ausDownloads = string.Equals(herkunft.TrimEnd('\\'), (Einst.Ueberwacht ?? "").TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+                // dieselbe Datei wurde am selben Ort erneut gespeichert -> Datei in der Sammlung aktualisieren statt "(2)" anzulegen
+                Eintrag alt = null;
+                if (!ausDownloads) lock (Sperre) alt = Eintraege.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)
+                                                                                && string.Equals((x.Herkunft ?? "").TrimEnd('\\'), herkunft.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+                if (alt != null)
+                {
+                    string p = Pfad(alt);
+                    try { if (File.Exists(p)) File.Delete(p); if (File.Exists(Bild(alt))) File.Delete(Bild(alt)); } catch (Exception) { }
+                    File.Move(quelle, p);
+                    Bearbeite(alt); Speichern(); Feuer();
+                    Melde(alt.Name + " in der Sammlung aktualisiert");
+                    return;
+                }
                 string schon = Doppelt(quelle);
                 if (schon != null) { InDoppelte(quelle); Melde(Path.GetFileName(quelle) + " ist schon in der Sammlung (" + schon + ")"); return; }
-                string ziel = FreierName(Einst.Bibliothek, Path.GetFileName(quelle));
+                string ziel = FreierName(Einst.Bibliothek, name);
                 File.Move(quelle, ziel);
                 // gehoert zum vorherigen Download? (innerhalb 5 Minuten, gleicher Namensanfang)
                 string projekt = Sauber(Path.GetFileName(ziel));
@@ -661,6 +719,15 @@ namespace DruckManager
             Speichern(); Feuer();
             var h = Neu;
             if (h != null) foreach (var e in neue) h(e, neue.Count > 1 ? "aus " + Path.GetFileName(quelle) : "");
+        }
+
+        // lesbarer Dateiname: "+" und "_" aus Download-Namen werden zu Leerzeichen, Endung klein
+        public static string SchoenerName(string datei)
+        {
+            string ext = Path.GetExtension(datei).ToLowerInvariant();
+            string b = Path.GetFileNameWithoutExtension(datei).Replace('+', ' ').Replace('_', ' ');
+            b = Regex.Replace(b, @"\s{2,}", " ").Trim(' ', '-');
+            return (b.Length == 0 ? "Ohne Namen" : b) + ext;
         }
 
         Eintrag NeuerEintrag(string voll, string projekt, string quelle)

@@ -2,7 +2,8 @@
 
 Windows-Programm für die eigene 3D-Druck-Sammlung (Anycubic Kobra X, Anycubic Slicer Next):
 
-- übernimmt neue 3D-Dateien und ZIPs automatisch aus *Downloads* in die Sammlung (Doppelte werden aussortiert)
+- übernimmt neue 3D-Dateien automatisch in die Sammlung – aus *Downloads* (auch ZIPs) und von Desktop, Dokumente, 3D-Objekte, Bilder (mit Unterordnern, in den Einstellungen änderbar); Doppelte werden aussortiert, erneut am selben Ort gespeicherte Dateien aktualisieren die vorhandene
+- neue Dateien bekommen lesbare Namen (ohne „+“ und „_“)
 - bündelt zusammengehörige Dateien zu Projekten, Vorschaubild je Datei
 - Gewicht/Druckzeit (vom Slicer oder geschätzt), Kosten und Verkaufspreis (Arbeitszeit auf alle Teile eines Drucks verteilt)
 - öffnet Dateien im Slicer – auf Wunsch als 3MF mit Kobra-X-Vorlage und Profil (Standard, Fein, Stabil, Schnell, Stützen)
