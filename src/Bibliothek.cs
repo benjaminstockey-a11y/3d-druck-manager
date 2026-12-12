@@ -794,7 +794,7 @@ namespace DruckManager
                 int k = 1;
                 if (objekte != null && objekte.Count > 0)
                 {
-                    int n; k = objekte.TryGetValue(e.Name, out n) ? n : (l.Count == 1 ? Math.Max(1, objekte.Values.Sum()) : 1);
+                    int n; k = objekte.TryGetValue(e.Name, out n) ? n : 1;   // nur gleichnamige Objekte sind Kopien dieser Datei
                 }
                 anzahl[e] = k;
                 summe += Math.Max(0.1, e.Gramm) * k;
@@ -876,12 +876,24 @@ namespace DruckManager
             using (var fs = new FileStream(gcode, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (var r = new StreamReader(fs, Encoding.UTF8)) Kosten.GcodeInfo(r, out g, out sek);
             if (g <= 0) return;
+            // Kopien desselben Teils erkennen: source_info listet jedes Objekt als "..._id_<Objekt>_copy_<Nr>".
+            // Verschiedene Teile einer Datei (verschiedene ids) sind KEINE Kopien – dann wird nicht geteilt.
             try
             {
-                foreach (string zeile in File.ReadLines(gcode).Take(40))
+                foreach (string zeile in File.ReadLines(gcode).Take(60))
                 {
-                    var m = Regex.Match(zeile, @"^;\s*model_instances:\s*(\d+)");
-                    if (m.Success) { int.TryParse(m.Groups[1].Value, out instanzen); break; }
+                    if (!zeile.Contains("source_info")) continue;
+                    var ids = new Dictionary<string, int>();
+                    foreach (Match m in Regex.Matches(zeile, @"_id_(\d+)_copy_(\d+)"))
+                    {
+                        int c; ids.TryGetValue(m.Groups[1].Value, out c); ids[m.Groups[1].Value] = c + 1;
+                    }
+                    if (ids.Count > 0)
+                    {
+                        int min = ids.Values.Min(), max = ids.Values.Max();
+                        instanzen = (min == max) ? min : 1;   // nur bei gleich vielen Kopien je Teil sicher umrechenbar
+                    }
+                    break;
                 }
             }
             catch (Exception) { }
