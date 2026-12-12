@@ -452,8 +452,9 @@ namespace DruckManager
             {
                 string pre = e.Quelle == 2 ? "≈ " : "";
                 lWerte.Text = "Gewicht: " + pre + Fmt.Gramm(e.Gramm) + "\nDruckzeit: " + pre + Fmt.Zeit(e.Sekunden) + "\nGröße: " + groesse;
-                lQuelle.Text = e.Quelle == 2 ? "Geschätzt aus dem Modell (Wände ca. 1 mm, 15 % Füllung, PLA). Genau wird es nach dem Slicen." : "";
-                lQuelle.ForeColor = Orange;
+                if (e.Quelle == 2) { lQuelle.Text = "Geschätzt aus dem Modell (Wände ca. 1 mm, 15 % Füllung, PLA). Genau wird es nach dem Slicen."; lQuelle.ForeColor = Orange; }
+                else if (e.Quelle == 3) { lQuelle.Text = "✓ Von dir geslict (Werte aus deinem Slicer)"; lQuelle.ForeColor = Gruen; }
+                else { lQuelle.Text = "Werte aus der Datei – vom Ersteller geslict, evtl. mit anderem Drucker/Profil. Für deinen Kobra X neu slicen."; lQuelle.ForeColor = Color.DimGray; }
                 int stk = (int)nStueck.Value;
                 var x = Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst, stk);
                 lKosten.Text = string.Format("Filament (+{0:0} % Fehldrucke)\nStrom\nVerschleiß Drucker\nArbeitszeit ({1:0} min)", bib.Einst.Fehldruck, bib.Einst.ArbeitMin);

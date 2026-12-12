@@ -18,7 +18,7 @@ namespace DruckManager
         public string Herkunft { get; set; }     // urspruenglicher Ordner
         public double Gramm { get; set; }
         public double Sekunden { get; set; }
-        public int Quelle { get; set; }          // 0 = keine Angabe, 1 = Slicer, 2 = Schaetzung
+        public int Quelle { get; set; }          // 0 = keine Angabe, 1 = aus der Datei (Slicer des Erstellers), 2 = Schaetzung, 3 = selbst geslict
         public double Ueberhang { get; set; }    // Anteil ueberhaengender Flaeche, -1 = unbekannt
         public double GX { get; set; }
         public double GY { get; set; }
@@ -49,6 +49,7 @@ namespace DruckManager
         public double Runden { get; set; }
         public bool Ueberwachen { get; set; }
         public bool Testversionen { get; set; }
+        public bool Bereinigt131 { get; set; }
 
         public static Einstellungen Standard()
         {
@@ -425,6 +426,23 @@ namespace DruckManager
 
         public void Starten()
         {
+            if (!Einst.Bereinigt131)
+            {
+                // einmalig (Fehler bis 1.3.0): Werte aus eigenem Slicen bei Dateien mit mehreren Teilen wurden faelschlich geteilt.
+                // Alle "Slicer"-Werte, die nicht in der Datei selbst stehen, werden neu geschaetzt, bis neu geslict wird.
+                List<Eintrag> pruefen;
+                lock (Sperre) pruefen = Eintraege.Where(e => e.Quelle == 1 && (e.Endung == "3MF" || e.Endung == "STL" || e.Endung == "OBJ")).ToList();
+                int n = 0;
+                foreach (var e in pruefen)
+                {
+                    string r = "";
+                    try { r = Kosten.Analyse(Pfad(e)); } catch (Exception) { }
+                    if (!r.EndsWith("|Slicer")) { lock (Sperre) e.Analysiert = false; n++; }
+                }
+                Einst.Bereinigt131 = true;
+                try { SpeichereEinst(); } catch (Exception) { }
+                if (n > 0) Melde(n + " Datei(en) mit falsch geteilten Slicer-Werten zurückgesetzt – bitte neu slicen");
+            }
             arbeiter = new Thread(Arbeit); arbeiter.IsBackground = true; arbeiter.Priority = ThreadPriority.BelowNormal; arbeiter.Start();
         }
         public void Stoppen() { laeuft = false; signal.Set(); }
@@ -805,7 +823,7 @@ namespace DruckManager
                     double anteil = Math.Max(0.1, e.Gramm) * anzahl[e] / summe;
                     e.Gramm = Math.Round(g * anteil / anzahl[e], 2);
                     e.Sekunden = Math.Round(sek * anteil / anzahl[e]);
-                    e.Quelle = 1;
+                    e.Quelle = 3;
                 }
             Speichern(); Feuer();
             Melde("Werte vom Slicer übernommen (" + name + "): " + string.Join(", ", l.Select(e => e.Name)));
