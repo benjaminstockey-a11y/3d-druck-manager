@@ -174,6 +174,8 @@ namespace DruckManager
                 teile.Add(tl);
             }
             if (teile.Count == 0) throw new Exception("Keine der Dateien enthält ein druckbares Modell (STEP/SCAD/G-Code können nicht umgewandelt werden).");
+            // hohe Teile zuerst – so passen mehr Teile auf eine Platte
+            teile = teile.OrderByDescending(t => t.MaxY - t.MinY).ToList();
 
             string ordner = Path.Combine(b.Einst.Bibliothek, "_Slicer");
             Directory.CreateDirectory(ordner);
@@ -181,25 +183,40 @@ namespace DruckManager
             foreach (char c in Path.GetInvalidFileNameChars()) if (c != '\\' && c != ':') ziel = ziel.Replace(c.ToString(), "");
             if (File.Exists(ziel)) File.Delete(ziel);
 
-            // Anordnung: Reihen auf dem Bett (Slicer kann mit "Anordnen" nachbessern)
-            double x = 10, y = 10, reiheH = 0; var pos = new List<double[]>();
-            foreach (var tl in teile)
-            {
-                double w = tl.MaxX - tl.MinX, h = tl.MaxY - tl.MinY;
-                if (x + w > bettX - 5 && x > 10) { x = 10; y += reiheH + 8; reiheH = 0; }
-                pos.Add(new double[] { x + w / 2, y + h / 2 });
-                x += w + 8; reiheH = Math.Max(reiheH, h);
-            }
-            // ganze Gruppe auf dem Bett zentrieren
-            double gx0 = double.MaxValue, gy0 = double.MaxValue, gx1 = double.MinValue, gy1 = double.MinValue;
+            // Anordnung: Reihen auf dem Bett; passt es nicht mehr, kommt eine neue Druckplatte dazu
+            const double rand = 8, abstand = 8;
+            var platteVon = new int[teile.Count];
+            var pos = new List<double[]>();
+            int platte = 0; double x = rand, y = rand, reiheH = 0; bool leer = true;
             for (int i = 0; i < teile.Count; i++)
             {
-                double w = teile[i].MaxX - teile[i].MinX, h = teile[i].MaxY - teile[i].MinY;
-                gx0 = Math.Min(gx0, pos[i][0] - w / 2); gx1 = Math.Max(gx1, pos[i][0] + w / 2);
-                gy0 = Math.Min(gy0, pos[i][1] - h / 2); gy1 = Math.Max(gy1, pos[i][1] + h / 2);
+                var tl = teile[i];
+                double w = tl.MaxX - tl.MinX, h = tl.MaxY - tl.MinY;
+                if (w > bettX - 2 * rand || h > bettY - 2 * rand) hinweis += tl.Name + " ist größer als das Druckbett. ";
+                if (x + w > bettX - rand && !leer && x > rand) { x = rand; y += reiheH + abstand; reiheH = 0; }
+                if (y + h > bettY - rand && !leer) { platte++; x = rand; y = rand; reiheH = 0; }
+                platteVon[i] = platte;
+                pos.Add(new double[] { x + w / 2, y + h / 2 });
+                x += w + abstand; reiheH = Math.Max(reiheH, h); leer = false;
             }
-            double dx = bettX / 2 - (gx0 + gx1) / 2, dy = bettY / 2 - (gy0 + gy1) / 2;
-            foreach (var p in pos) { p[0] += dx; p[1] += dy; }
+            int platten = platte + 1;
+            // je Platte die Gruppe zentrieren und an die Position der Platte im Slicer schieben
+            int spalten = (int)Math.Ceiling(Math.Sqrt(platten));
+            for (int pl = 0; pl < platten; pl++)
+            {
+                double gx0 = double.MaxValue, gy0 = double.MaxValue, gx1 = double.MinValue, gy1 = double.MinValue;
+                for (int i = 0; i < teile.Count; i++)
+                {
+                    if (platteVon[i] != pl) continue;
+                    double w = teile[i].MaxX - teile[i].MinX, h = teile[i].MaxY - teile[i].MinY;
+                    gx0 = Math.Min(gx0, pos[i][0] - w / 2); gx1 = Math.Max(gx1, pos[i][0] + w / 2);
+                    gy0 = Math.Min(gy0, pos[i][1] - h / 2); gy1 = Math.Max(gy1, pos[i][1] + h / 2);
+                }
+                double ox = (pl % spalten) * bettX * 1.2, oy = -(pl / spalten) * bettY * 1.2;   // Plattenabstand wie im Slicer (1/5 Bettbreite)
+                double dx = bettX / 2 - (gx0 + gx1) / 2 + ox, dy = bettY / 2 - (gy0 + gy1) / 2 + oy;
+                for (int i = 0; i < teile.Count; i++) if (platteVon[i] == pl) { pos[i][0] += dx; pos[i][1] += dy; }
+            }
+            if (platten > 1) hinweis += "Auf " + platten + " Druckplatten verteilt. ";
 
             using (var fs = new FileStream(ziel, FileMode.CreateNew))
             using (var z = new ZipArchive(fs, ZipArchiveMode.Create))
@@ -224,8 +241,9 @@ namespace DruckManager
                 var build = new StringBuilder();
                 var ms = new StringBuilder();
                 ms.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n");
-                var plate = new StringBuilder();
-                plate.Append("  <plate>\n    <metadata key=\"plater_id\" value=\"1\"/>\n    <metadata key=\"plater_name\" value=\"\"/>\n    <metadata key=\"locked\" value=\"false\"/>\n");
+                var plates = new StringBuilder[platten];
+                for (int pl = 0; pl < platten; pl++)
+                    plates[pl] = new StringBuilder("  <plate>\n    <metadata key=\"plater_id\" value=\"" + (pl + 1) + "\"/>\n    <metadata key=\"plater_name\" value=\"\"/>\n    <metadata key=\"locked\" value=\"false\"/>\n");
                 var assemble = new StringBuilder();
 
                 for (int i = 0; i < teile.Count; i++)
@@ -242,13 +260,13 @@ namespace DruckManager
                     build.Append("  <item objectid=\"" + objId + "\" p:UUID=\"" + Uuid(objId, 3) + "\" transform=\"" + tr + "\" printable=\"1\"/>\n");
                     ms.Append("  <object id=\"" + objId + "\">\n    <metadata key=\"name\" value=\"" + Xml(tl.Name) + "\"/>\n    <metadata key=\"extruder\" value=\"1\"/>\n");
                     ms.Append("    <part id=\"" + meshId + "\" subtype=\"normal_part\">\n      <metadata key=\"name\" value=\"" + Xml(tl.Name) + "\"/>\n      <metadata key=\"matrix\" value=\"1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1\"/>\n    </part>\n  </object>\n");
-                    plate.Append("    <model_instance>\n      <metadata key=\"object_id\" value=\"" + objId + "\"/>\n      <metadata key=\"instance_id\" value=\"0\"/>\n      <metadata key=\"identify_id\" value=\"" + (100 + i) + "\"/>\n    </model_instance>\n");
+                    plates[platteVon[i]].Append("    <model_instance>\n      <metadata key=\"object_id\" value=\"" + objId + "\"/>\n      <metadata key=\"instance_id\" value=\"0\"/>\n      <metadata key=\"identify_id\" value=\"" + (100 + i) + "\"/>\n    </model_instance>\n");
                     assemble.Append("   <assemble_item object_id=\"" + objId + "\" instance_id=\"0\" transform=\"" + tr + "\" offset=\"0 0 0\" />\n");
                 }
                 haupt.Append(" </resources>\n <build p:UUID=\"" + Uuid(9999, 9) + "\">\n").Append(build).Append(" </build>\n</model>\n");
                 rels.Append("</Relationships>\n");
-                plate.Append("  </plate>\n");
-                ms.Append(plate).Append("  <assemble>\n").Append(assemble).Append("  </assemble>\n</config>\n");
+                foreach (var pb in plates) { pb.Append("  </plate>\n"); ms.Append(pb); }
+                ms.Append("  <assemble>\n").Append(assemble).Append("  </assemble>\n</config>\n");
 
                 Schreibe(z, "3D/3dmodel.model", haupt.ToString());
                 Schreibe(z, "3D/_rels/3dmodel.model.rels", rels.ToString());
