@@ -51,6 +51,7 @@ namespace DruckManager
         public bool Ueberwachen { get; set; }
         public bool Testversionen { get; set; }
         public bool Bereinigt131 { get; set; }
+        public bool Bereinigt150 { get; set; }
 
         public static Einstellungen Standard()
         {
@@ -871,16 +872,24 @@ namespace DruckManager
 
         void Verteile(List<Eintrag> l, double g, double sek, Dictionary<string, int> objekte, string name)
         {
-            // Anteil je Datei: geschaetztes Gewicht x Anzahl auf der Platte
+            // Nur die Dateien bekommen Werte, deren Objekte wirklich auf der geslicten Platte liegen
+            // (bei mehreren Druckplatten hat jede Platte ihren eigenen G-Code)
+            var proSchluessel = new Dictionary<string, int>();
+            if (objekte != null)
+                foreach (var kv in objekte) { string k0 = Slicer.Schluessel(kv.Key); int c; proSchluessel[k0] = (proSchluessel.TryGetValue(k0, out c) ? c : 0) + kv.Value; }
+            if (l.Count > 1 && proSchluessel.Count > 0)
+            {
+                var treffer = l.Where(e => proSchluessel.ContainsKey(Slicer.Schluessel(e.Name))).ToList();
+                if (treffer.Count == 0) { Melde("Geslict (" + name + "): Teile auf der Platte passen zu keiner Datei – Werte nicht übernommen"); return; }
+                l = treffer;
+            }
+            // Anteil je Datei: bisheriges Gewicht x Anzahl auf der Platte
             var anzahl = new Dictionary<Eintrag, int>();
             double summe = 0;
             foreach (var e in l)
             {
-                int k = 1;
-                if (objekte != null && objekte.Count > 0)
-                {
-                    int n; k = objekte.TryGetValue(e.Name, out n) ? n : 1;   // nur gleichnamige Objekte sind Kopien dieser Datei
-                }
+                int k = 1, n;
+                if (proSchluessel.TryGetValue(Slicer.Schluessel(e.Name), out n)) k = n;   // nur gleichnamige Objekte sind Kopien dieser Datei
                 anzahl[e] = k;
                 summe += Math.Max(0.1, e.Gramm) * k;
             }
@@ -919,6 +928,15 @@ namespace DruckManager
                 tempWaechter.Changed += h; tempWaechter.Created += h;
                 tempWaechter.Renamed += (s, a) => { lock (tempGcodes) tempGcodes[a.FullPath] = DateTime.Now; };
                 tempWaechter.EnableRaisingEvents = true;
+                if (!Einst.Bereinigt150)
+                {
+                    // einmalig: G-Codes der letzten Tage neu einlesen (bis 1.5.0 wurde bei mehreren Platten nur eine Platte auf alle Teile verteilt)
+                    var alt = DateTime.Now.AddSeconds(-10);
+                    foreach (string f in Directory.GetFiles(SlicerTemp, "*.gcode", SearchOption.AllDirectories))
+                        if ((DateTime.Now - File.GetLastWriteTime(f)).TotalDays < 7) lock (tempGcodes) tempGcodes[f] = alt;
+                    Einst.Bereinigt150 = true;
+                    try { SpeichereEinst(); } catch (Exception) { }
+                }
                 if (tempTimer == null) tempTimer = new System.Threading.Timer(_ => PruefeTempGcodes(), null, 3000, 3000);
             }
             catch (Exception ex) { Melde("Slicer-Ordner kann nicht beobachtet werden: " + ex.Message); }
@@ -934,7 +952,7 @@ namespace DruckManager
                     tempGcodes.Remove(kv.Key);
                     if (File.Exists(kv.Key)) fertig.Add(kv.Key);
                 }
-            foreach (string f in fertig)
+            foreach (string f in fertig.OrderBy(x => File.GetLastWriteTime(x)))
             {
                 try { LiveSlice(f); } catch (Exception ex) { Melde("Slicer-Werte nicht lesbar: " + ex.Message); }
             }
@@ -993,7 +1011,8 @@ namespace DruckManager
             if (l.Count == 0) l = FindeQuellen(Path.GetFileName(origin));
             if (l.Count == 0) { Melde("Geslict: " + Path.GetFileName(origin) + " – keine passende Datei in der Sammlung"); return; }
             Dictionary<string, int> objekte = null;
-            if (l.Count == 1 && instanzen > 1) objekte = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { { l[0].Name, instanzen } };
+            if (l.Count == 1) { if (instanzen > 1) objekte = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { { l[0].Name, instanzen } }; }
+            else objekte = Slicer.ObjekteAusGcode(gcode);   // Projekt: nur die Teile dieser Platte
             Verteile(l, g, sek, objekte, Path.GetFileName(origin));
         }
 

@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 namespace DruckManager
@@ -420,10 +421,39 @@ namespace DruckManager
             if (ext == ".gcode" || ext == ".gco")
             {
                 using (var r = new StreamReader(pfad, Encoding.UTF8)) Kosten.GcodeInfo(r, out gramm, out sek);
+                objekte = ObjekteAusGcode(pfad);
                 return gramm > 0;
             }
             return false;
         }
+
+        // Welche Objekte liegen auf der geslicten Platte? source_info: "name":"<Objekt>_id_<n>_copy_<k>"
+        public static Dictionary<string, int> ObjekteAusGcode(string pfad)
+        {
+            var d = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                using (var fs = new FileStream(pfad, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var r = new StreamReader(fs, Encoding.UTF8))
+                {
+                    string zeile; int n = 0;
+                    while ((zeile = r.ReadLine()) != null && n++ < 120)
+                    {
+                        if (!zeile.Contains("source_info")) continue;
+                        foreach (Match m in Regex.Matches(zeile, "\"name\":\"((?:[^\"\\\\]|\\\\.)*)\""))
+                        {
+                            string name = Regex.Replace(m.Groups[1].Value, @"_id_\d+_copy_\d+$", "");
+                            if (name.Length == 0) continue;
+                            int c; d[name] = d.TryGetValue(name, out c) ? c + 1 : 1;
+                        }
+                        break;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return d;
+        }
+        public static string Schluessel(string s) { return Regex.Replace((s ?? "").ToLowerInvariant(), "[^a-z0-9äöüß]", ""); }
 
         static string F(double v) { return v.ToString("0.######", IC); }
         static string Xml(string s) { return System.Security.SecurityElement.Escape(s ?? ""); }
