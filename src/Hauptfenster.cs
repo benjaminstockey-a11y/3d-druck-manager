@@ -115,10 +115,10 @@ namespace DruckManager
             var titel = new ToolStripLabel("3D-Druck-Manager") { Font = Design.Fett(13f), ForeColor = Color.White, Margin = new Padding(0, 0, 22, 0) };
             navModelle = Knopf("Modelle", (s, a) => Ansicht(0));
             navFilament = Knopf("Filament", (s, a) => Ansicht(1));
-            navTeile = Knopf("Ersatzteile & Zubehör", (s, a) => Ansicht(2));
+            navTeile = Knopf("Ersatzteile && Zubehör", (s, a) => Ansicht(2));
             navTeile.Margin = new Padding(3, 0, 22, 0);
-            suche = new ToolStripTextBox { Width = 320, AutoSize = false, BorderStyle = BorderStyle.FixedSingle, Font = Design.Schrift(10f), Margin = new Padding(0, 2, 10, 2) };
-            suche.TextBox.Width = 320;
+            suche = new ToolStripTextBox { Width = 260, AutoSize = false, BorderStyle = BorderStyle.FixedSingle, Font = Design.Schrift(10f), Margin = new Padding(0, 2, 10, 2) };
+            suche.TextBox.Width = 260;
             Design.Platzhalter(suche.TextBox, "Dateien und Projekte durchsuchen …");
             suche.TextChanged += (s, a) => FuelleListe();
             sortierung = new ToolStripComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, FlatStyle = FlatStyle.Flat, Font = Design.Schrift(9.5f) };

@@ -22,9 +22,9 @@ namespace DruckManager
             lager = l;
             Dock = DockStyle.Fill; BackColor = Design.Grund; Padding = new Padding(24, 18, 24, 18);
 
-            var kopf = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = Design.Grund };
-            titel = new Label { Text = ueberschrift, Font = Design.Fett(16f), ForeColor = Design.Text, AutoSize = true, Left = 0, Top = 0 };
-            zusammenfassung = new Label { Text = "", Font = Design.Schrift(9.5f), ForeColor = Design.Leise, AutoSize = true, Left = 2, Top = 36 };
+            var kopf = new Panel { Dock = DockStyle.Top, Height = 82, BackColor = Design.Grund };
+            titel = new Label { Text = ueberschrift, Font = Design.Fett(16f), ForeColor = Design.Text, AutoSize = true, Left = 0, Top = 0, UseMnemonic = false };
+            zusammenfassung = new Label { Text = "", Font = Design.Schrift(9.5f), ForeColor = Design.Leise, AutoSize = true, Left = 2, Top = 38, UseMnemonic = false };
             kopf.Controls.Add(titel); kopf.Controls.Add(zusammenfassung);
 
             knoepfe = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, BackColor = Design.Grund, WrapContents = false, Padding = new Padding(0, 4, 0, 6) };
@@ -36,7 +36,7 @@ namespace DruckManager
                 Dock = DockStyle.Fill, BackgroundColor = Design.Flaeche, BorderStyle = BorderStyle.None, AllowUserToAddRows = false, AllowUserToResizeRows = false,
                 RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, AutoGenerateColumns = true,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
-                ColumnHeadersHeight = 38, EnableHeadersVisualStyles = false, CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, GridColor = Design.Rand,
+                ColumnHeadersHeight = 40, EnableHeadersVisualStyles = false, CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, GridColor = Design.Rand,
                 Font = Design.Schrift(9.5f), EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2
             };
             tabelle.RowTemplate.Height = 34;

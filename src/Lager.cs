@@ -21,11 +21,11 @@ namespace DruckManager
         [DisplayName("Hersteller")] public string Hersteller { get; set; }
         [DisplayName("Material")] public string Material { get; set; }
         [DisplayName("Farbe")] public string Farbe { get; set; }
-        [DisplayName("Volle Rollen")] public int Voll { get; set; }
-        [DisplayName("Angebrochen (g)")] public double Angebrochen { get; set; }
+        [DisplayName("Volle")] public int Voll { get; set; }
+        [DisplayName("Rest (g)")] public double Angebrochen { get; set; }
         [DisplayName("Rolle (g)")] public double Rollengewicht { get; set; }
-        [DisplayName("Mindestbestand (Rollen)")] public int Mindest { get; set; }
-        [DisplayName("Preis/Rolle (€)")] public double Preis { get; set; }
+        [DisplayName("Min.")] public int Mindest { get; set; }
+        [DisplayName("€/Rolle")] public double Preis { get; set; }
         [DisplayName("Shop-Link")] public string Link { get; set; }
         [DisplayName("Notiz")] public string Notiz { get; set; }
 
@@ -57,7 +57,7 @@ namespace DruckManager
         [DisplayName("Bezeichnung")] public string Name { get; set; }
         [DisplayName("Kategorie")] public string Kategorie { get; set; }
         [DisplayName("Anzahl")] public int Anzahl { get; set; }
-        [DisplayName("Mindestbestand")] public int Mindest { get; set; }
+        [DisplayName("Min.")] public int Mindest { get; set; }
         [DisplayName("Preis (€)")] public double Preis { get; set; }
         [DisplayName("Shop-Link")] public string Link { get; set; }
         [DisplayName("Notiz")] public string Notiz { get; set; }
