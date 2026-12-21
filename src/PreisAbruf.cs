@@ -16,15 +16,26 @@ namespace DruckManager
     public static class PreisAbruf
     {
         const string ANY = "https://de.anycubic3d.com";
-        static int laeuft;
+        static int laeuft; static volatile bool nochmal, nochmalAlle;
 
+        // laeuft schon ein Abruf, wird danach noch einmal geprueft (neue Sorten gehen nicht verloren)
         public static void Anstossen(Lager lager, bool alleNeu)
         {
-            if (Interlocked.Exchange(ref laeuft, 1) == 1) return;
+            if (Interlocked.Exchange(ref laeuft, 1) == 1) { nochmal = true; if (alleNeu) nochmalAlle = true; return; }
             var t = new Thread(() =>
             {
-                try { Lauf(lager, alleNeu); }
-                catch (Exception) { }
+                bool alle = alleNeu;
+                try
+                {
+                    while (true)
+                    {
+                        nochmal = false; nochmalAlle = false;
+                        try { Lauf(lager, alle); } catch (Exception) { }
+                        if (!nochmal) break;
+                        alle = nochmalAlle;
+                        Thread.Sleep(1500);
+                    }
+                }
                 finally { Interlocked.Exchange(ref laeuft, 0); }
             }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
             t.Start();

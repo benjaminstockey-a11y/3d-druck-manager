@@ -126,6 +126,14 @@ namespace DruckManager
                 tb.Start();
             };
             preisTimer.Start();
+            // neue oder geaenderte Sorte (Handy, Foto, "Neue Sorte", Bearbeiten): Shops und Preis gleich holen
+            var preisNeu = new Timer { Interval = 2500 };
+            preisNeu.Tick += (s, a) => { preisNeu.Stop(); PreisAbruf.Anstossen(lager, false); };
+            lager.Filamente.ListChanged += (s, a) =>
+            {
+                if (a.ListChangedType == System.ComponentModel.ListChangedType.ItemAdded || a.ListChangedType == System.ComponentModel.ListChangedType.ItemChanged)
+                { preisNeu.Stop(); preisNeu.Start(); }
+            };
         }
 
         string gesehenText = ""; DateTime gesehenZeit;
