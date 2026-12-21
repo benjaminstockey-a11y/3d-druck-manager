@@ -224,7 +224,7 @@ namespace DruckManager
         public double NaechsteAntwort = -2;
 
         // was die letzte Eintragung geaendert hat (zum Zuruecknehmen)
-        class Buchung { public Filament F; public bool Neu; public int Voll; public double Rest; public double Antwort; }
+        class Buchung { public Filament F; public bool Neu; public int Voll; public double Rest; public double Antwort; public string Text; public DateTime Zeit; }
         Buchung letzte;
         public double LetzteAntwort(Filament f) { var b = letzte; return b != null && b.F == f ? b.Antwort : -2; }
 
@@ -251,6 +251,9 @@ namespace DruckManager
         // vorgabe: Antwort auf die Frage "volle Spule?" schon bekannt (-2 = fragen)
         public string TextEintragen(string text, bool hinzufuegen, out Filament sorte, out bool neu, double vorgabe)
         {
+            // Foto von der Waage statt vom Etikett?
+            double waage;
+            if (hinzufuegen && IstWaage(text, out waage)) { neu = false; return WaageEintragen(waage, out sorte); }
             sorte = null; neu = false;
             if (string.IsNullOrWhiteSpace(text)) return "Auf dem Foto wurde kein Text erkannt – bitte das Etikett gerade und scharf fotografieren.";
             var erk = Etikett.Auswerten(text);
@@ -268,7 +271,7 @@ namespace DruckManager
                 // Temperaturen vom Etikett uebernehmen, wenn die Sorte noch keine hat
                 if (erk.Duese != null && string.IsNullOrWhiteSpace(sorte.Duese)) sorte.Duese = erk.Duese;
                 if (erk.Bett != null && string.IsNullOrWhiteSpace(sorte.Bett)) sorte.Bett = erk.Bett;
-                var buchung = new Buchung { F = sorte, Neu = neu, Antwort = 0 };
+                var buchung = new Buchung { F = sorte, Neu = neu, Antwort = 0, Text = text, Zeit = DateTime.Now };
                 string art = neu ? "Neue Sorte: " : "Bestand +1: ";
                 if (hinzufuegen)
                 {
@@ -307,6 +310,67 @@ namespace DruckManager
         public Action<Action> UiAufruf;
         void Ui(Action a) { var u = UiAufruf; if (u != null) u(a); else a(); }
         public void UiAufrufSicher(Action a) { Ui(a); }
+
+        // ---------------- Waage abfotografieren
+        // Rueckfrage mit dem erkannten Gewicht: Rueckgabe -1 = verwerfen, 0 = volle Rolle, >0 = Gewicht mit Spule
+        public Func<double, double> WaageBestaetigen;
+
+        // erkennt ein Waagen-Foto (Kennzeichen "WAAGEFOTO" von der Handy-Seite, oder nur eine Zahl ohne Etikett-Angaben)
+        public static bool IstWaage(string text, out double gramm)
+        {
+            gramm = 0;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            bool markiert = Regex.IsMatch(text, @"W\s*A\s*A\s*G\s*E\s*F", RegexOptions.IgnoreCase);
+            string t = Regex.Replace(text, @"W\s*A\s*A\s*G\s*E\s*F\s*[O0]\s*T\s*[O0]?", " ", RegexOptions.IgnoreCase);
+            if (!markiert)
+            {
+                var e = Etikett.Auswerten(text);
+                if (e.Hersteller != null || e.Material != null || e.Farbe != null) return false;
+                if (Regex.Matches(t, @"[A-Za-zÄÖÜäöü]").Count > 12) return false;   // viel Text = eher ein Etikett
+            }
+            gramm = GewichtAusText(t);
+            return markiert || gramm > 0;
+        }
+
+        static double GewichtAusText(string t)
+        {
+            t = t.Replace('O', '0').Replace('o', '0');
+            double best = 0; int bestRang = -1;
+            foreach (Match m in Regex.Matches(t, @"(\d{1,4}(?:[.,]\d{1,3})?)\s*(kg|g)?", RegexOptions.IgnoreCase))
+            {
+                double v;
+                if (!double.TryParse(m.Groups[1].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) continue;
+                // Aufdrucke wie "Max 5kg", "d=1g", "Min 2g" ueberspringen
+                string davor = t.Substring(Math.Max(0, m.Index - 5), Math.Min(5, m.Index)).ToLowerInvariant();
+                if (Regex.IsMatch(davor, @"(max|min|=)[\s:.]*$")) continue;
+                string einheit = m.Groups[2].Value.ToLowerInvariant();
+                bool dezimal = m.Groups[1].Value.IndexOfAny(new[] { '.', ',' }) >= 0;
+                if (einheit == "kg" || (dezimal && v < 10 && einheit != "g")) v *= 1000;
+                if (v < 30 || v > 5000) continue;
+                int rang = einheit.Length > 0 ? 2 : 1;
+                if (rang > bestRang || (rang == bestRang && v > best)) { best = Math.Round(v); bestRang = rang; }
+            }
+            return best;
+        }
+
+        // Gewicht bestaetigen lassen und auf die zuletzt fotografierte Spule anwenden (bzw. auf die naechste)
+        public string WaageEintragen(double gramm, out Filament sorte)
+        {
+            sorte = null;
+            double w = gramm;
+            var frage = WaageBestaetigen;
+            if (frage != null) { double r = 0; Ui(() => r = frage(gramm)); w = r; }
+            if (w < 0) return "⚖ Waagen-Foto verworfen";
+            var b = letzte;
+            if (b != null && b.Text != null && (DateTime.Now - b.Zeit).TotalMinutes < 10)
+            {
+                Zuruecknehmen(b.F, b.Neu);
+                bool neu;
+                return "⚖ " + TextEintragen(b.Text, true, out sorte, out neu, w);
+            }
+            NaechsteAntwort = w;
+            return "⚖ Waage: " + (w > 0 ? Fmt.Gramm(w) + " mit Spule" : "volle Rolle") + " – gilt für die nächste fotografierte Spule";
+        }
         public event Action<string> Meldung;
         public void Melden(string m) { var h = Meldung; if (h != null) h(m); }
 

@@ -85,6 +85,14 @@ namespace DruckManager
         // laeuft im Hintergrund-Thread (nacheinander, nie gleichzeitig)
         string Eintragen(string text)
         {
+            double gramm;
+            if (Lager.IstWaage(text, out gramm))
+            {
+                Filament sw;
+                string mw = lager.WaageEintragen(gramm, out sw);
+                if (sw != null) { offen = sw; offenZeit = DateTime.Now; }
+                return mw;
+            }
             var erk = Etikett.Auswerten(text);
             if (offen != null && (DateTime.Now - offenZeit).TotalMinutes < 3)
             {

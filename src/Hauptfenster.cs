@@ -53,6 +53,12 @@ namespace DruckManager
             lager.Laden();
             lager.UiAufruf = a => { try { if (IsHandleCreated && InvokeRequired) Invoke(a); else a(); } catch (Exception) { a(); } };
             lager.VorhandeneSpuleFragen = SpuleFragen;
+            lager.WaageBestaetigen = g =>
+            {
+                var owner = Form.ActiveForm ?? (Visible ? (IWin32Window)this : null);
+                return SpulenDialog.Fragen(owner, "⚖ Waage erkannt", g > 0 ? "Auf dem Foto erkannt: " + Fmt.Gramm(g) + " (mit Spule). Stimmt die Zahl? Sonst bitte korrigieren."
+                    : "Auf dem Foto wurde keine Zahl erkannt – bitte das Gewicht von der Waage eintippen.", Filament.StandardLeerspule, 1000, g > 0 ? g : Filament.StandardLeerspule + 500);
+            };
             lager.Meldung += m => BeginInvokeSicher(() => { statusLabel.Text = m; if (filamentAnsicht != null) filamentAnsicht.Aktualisieren(); });
             lager.FotoErkannt += (m, f) => BeginInvokeSicher(() =>
             {

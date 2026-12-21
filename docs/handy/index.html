@@ -31,9 +31,10 @@
 <main>
   <div id="da">
     <div class="karte">
-      <p class="hint">Das Etikett der Spule gerade, scharf und ohne Spiegelung fotografieren. Hersteller, Material, Farbe und Gewicht werden automatisch erkannt und im Programm eingetragen. Du kannst mehrere Spulen nacheinander fotografieren.</p>
-      <label class="btn haupt">📷 Spule fotografieren<input id="kamera" type="file" accept="image/*" capture="environment"></label>
-      <label class="btn zwei">🖼 Aus der Galerie wählen<input id="galerie" type="file" accept="image/*" multiple></label>
+      <p class="hint">1. Das Etikett der Spule gerade, scharf und ohne Spiegelung fotografieren – Hersteller, Material, Farbe und Gewicht werden erkannt.<br>2. Angebrochene Spule? Danach die Spule auf die Waage legen und die Anzeige fotografieren – das Gewicht wird übernommen (im Programm noch kurz bestätigen).</p>
+      <label class="btn haupt">📷 Etikett fotografieren<input id="kamera" type="file" accept="image/*" capture="environment"></label>
+      <label class="btn zwei">⚖ Waage fotografieren<input id="waage" type="file" accept="image/*" capture="environment"></label>
+      <label class="btn zwei">🖼 Etikett aus der Galerie<input id="galerie" type="file" accept="image/*" multiple></label>
     </div>
     <div class="karte" id="listeKarte" hidden><div id="liste"></div></div>
   </div>
@@ -48,11 +49,19 @@ function senden(o) {
   return fetch(S, { method: "POST", body: JSON.stringify(o) }).then(function (r) { return r.json(); });
 }
 senden({ event: "h_check", token: T }).then(function (r) { if (!r.ok) weg(); }).catch(function () {});
-function verkleinern(f) {
+function verkleinern(f, waage) {
   return createImageBitmap(f, { imageOrientation: "from-image" }).catch(function () { return createImageBitmap(f); }).then(function (b) {
     var s = Math.min(1, 2200 / Math.max(b.width, b.height)), c = document.createElement("canvas");
-    c.width = Math.round(b.width * s); c.height = Math.round(b.height * s);
-    c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+    var band = waage ? Math.round(Math.max(120, b.width * s * 0.12)) : 0;
+    c.width = Math.round(b.width * s); c.height = Math.round(b.height * s) + band;
+    var g = c.getContext("2d");
+    if (waage) {
+      // Kennzeichen fuer das Programm: gut lesbarer Text oben im Bild
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, band);
+      g.fillStyle = "#000"; g.font = "bold " + Math.round(band * 0.62) + "px Arial, sans-serif"; g.textBaseline = "middle";
+      g.fillText("WAAGEFOTO", Math.round(band * 0.3), Math.round(band / 2));
+    }
+    g.drawImage(b, 0, band, c.width, c.height - band);
     return c.toDataURL("image/jpeg", 0.88).split(",")[1];
   });
 }
@@ -61,14 +70,14 @@ function kurz(t) {
   return z.slice(0, 3).join(" · ") || "gelesen";
 }
 function neu(e) {
-  var fs = e.target.files;
+  var fs = e.target.files, waage = e.target.id === "waage";
   for (var i = 0; i < fs.length; i++) {
     var z = document.createElement("div"); z.className = "z";
     z.innerHTML = "<span class='n'></span><span class='s'>wartet …</span>";
-    z.firstChild.textContent = "Foto " + (document.querySelectorAll("#liste .z").length + 1);
+    z.firstChild.textContent = (waage ? "⚖ Waage " : "Foto ") + (document.querySelectorAll("#liste .z").length + 1);
     document.getElementById("liste").appendChild(z);
     document.getElementById("listeKarte").hidden = false;
-    q.push({ f: fs[i], z: z });
+    q.push({ f: fs[i], z: z, waage: waage });
   }
   e.target.value = "";
   weiter(); weiter();
@@ -79,14 +88,14 @@ function weiter() {
   aktiv++;
   var st = j.z.lastChild, versuch = 0;
   st.textContent = "wird vorbereitet …";
-  verkleinern(j.f).then(function (b64) {
+  verkleinern(j.f, j.waage).then(function (b64) {
     var los = function () {
       versuch++;
-      st.textContent = versuch > 1 ? "neuer Versuch …" : "Google liest das Etikett …";
+      st.textContent = versuch > 1 ? "neuer Versuch …" : j.waage ? "Google liest die Waage …" : "Google liest das Etikett …";
       senden({ event: "h_foto", token: T, b64: b64, mime: "image/jpeg" }).then(function (r) {
         if (!r.ok) throw new Error(r.error || "Fehler");
-        st.textContent = "✓ " + kurz(r.text); st.className = "s ok";
-        j.z.firstChild.textContent = j.z.firstChild.textContent + " – im Programm eingetragen";
+        st.textContent = "✓ " + kurz(j.waage ? String(r.text || "").replace(/W\s*A\s*A\s*G\s*E\s*F\s*[O0]\s*T\s*[O0]?/i, "") : r.text); st.className = "s ok";
+        j.z.firstChild.textContent = j.z.firstChild.textContent + (j.waage ? " – im Programm bestätigen" : " – im Programm eingetragen");
         aktiv--; weiter();
       }).catch(function (err) {
         var t = String(err && err.message || err);
@@ -100,6 +109,7 @@ function weiter() {
 }
 document.getElementById("kamera").onchange = neu;
 document.getElementById("galerie").onchange = neu;
+document.getElementById("waage").onchange = neu;
 </script>
 </body>
 </html>

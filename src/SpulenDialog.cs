@@ -8,7 +8,7 @@ namespace DruckManager
     // Rueckgabe: -1 = abgebrochen, 0 = volle Rolle, >0 = gewogenes Gewicht MIT Spule (g)
     public static class SpulenDialog
     {
-        public static double Fragen(IWin32Window owner, string titel, string info, double leer, double inhalt)
+        public static double Fragen(IWin32Window owner, string titel, string info, double leer, double inhalt, double vorschlag = 0)
         {
             if (leer <= 0) leer = Filament.StandardLeerspule;
             if (inhalt <= 0) inhalt = 1000;
@@ -17,10 +17,10 @@ namespace DruckManager
             {
                 var l1 = new Label { Left = 18, Top = 16, Width = 490, Height = 28, UseMnemonic = false, Font = Design.Fett(12f), ForeColor = Design.Text, Text = titel };
                 var l2 = new Label { Left = 18, Top = 48, Width = 490, Height = 40, UseMnemonic = false, ForeColor = Design.Leise, Text = info };
-                var rVoll = new RadioButton { Left = 22, Top = 94, Width = 470, Text = "Volle Rolle (ungeöffnet)", Checked = true };
-                var rTeil = new RadioButton { Left = 22, Top = 126, Width = 300, Text = "Angebrochen – gewogen mit Spule:" };
+                var rVoll = new RadioButton { Left = 22, Top = 94, Width = 470, Text = "Volle Rolle (ungeöffnet)", Checked = vorschlag <= 0 };
+                var rTeil = new RadioButton { Left = 22, Top = 126, Width = 300, Text = "Angebrochen – gewogen mit Spule:", Checked = vorschlag > 0 };
                 var n = new NumericUpDown { Left = 326, Top = 124, Width = 90, Minimum = 0, Maximum = 5000, DecimalPlaces = 0, TextAlign = HorizontalAlignment.Right,
-                    Value = (decimal)Math.Min(5000, Math.Max(0, leer + inhalt / 2)) };
+                    Value = (decimal)Math.Min(5000, Math.Max(0, vorschlag > 0 ? vorschlag : leer + inhalt / 2)) };
                 var lg = new Label { Left = 422, Top = 127, Width = 30, Text = "g" };
                 var l3 = new Label { Left = 40, Top = 156, Width = 470, Height = 20, ForeColor = Design.Leise, Font = Design.Schrift(8.75f) };
                 Action rechne = () => l3.Text = "→ " + Fmt.Gramm(Math.Max(0, (double)n.Value - leer)) + " Filament (leere Spule " + Fmt.Gramm(leer) + " abgezogen)";
