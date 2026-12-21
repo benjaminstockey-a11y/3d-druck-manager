@@ -63,7 +63,17 @@ namespace DruckManager
                 string st = statusText;
                 if (st != null && st != statusLabel.Text) statusLabel.Text = st;
                 PreisStatusZeigen();
-                if (geaendert) { geaendert = false; Aktualisieren(); }
+                if (geaendert)
+                {
+                    geaendert = false; Aktualisieren();
+                    // Werte der angezeigten Datei haben sich geaendert (z. B. Hintergrund-Slicer fertig) -> Details neu
+                    var ak = aktuell;
+                    if (ak != null)
+                    {
+                        string sig = ak.Quelle + "|" + ak.Gramm + "|" + ak.Sekunden + "|" + ak.Virtuell;
+                        if (sig != detailSignatur) ZeigeDetails(ak, true);
+                    }
+                }
                 else if (bildNeu && Visible) { bildNeu = false; liste.Invalidate(); }
             };
             uiTimer.Start();
@@ -496,12 +506,14 @@ namespace DruckManager
         }
 
         bool gezeigtAnalysiert;
+        string detailSignatur = "";
         void ZeigeDetails(Eintrag e) { ZeigeDetails(e, false); }
         void ZeigeDetails(Eintrag e, bool nurPreis)
         {
             if (!nurPreis && !ReferenceEquals(e, aktuell) && nStueck != null && nStueck.Value != 1) { stueckSetzen = true; nStueck.Value = 1; stueckSetzen = false; }
             aktuell = e;
             gezeigtAnalysiert = e != null && e.Analysiert;
+            detailSignatur = e == null ? "" : e.Quelle + "|" + e.Gramm + "|" + e.Sekunden + "|" + e.Virtuell;
             bool da = e != null;
             foreach (Control c in new Control[] { cbProfil, chkStuetzen, bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben }) c.Enabled = da;
             if (grossBild.Image != null) { var alt = grossBild.Image; grossBild.Image = null; alt.Dispose(); }
