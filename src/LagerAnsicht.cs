@@ -16,16 +16,20 @@ namespace DruckManager
         protected readonly Label titel, zusammenfassung;
         protected readonly FlowLayoutPanel knoepfe;
         protected readonly CheckBox nurNachbestellen;
+        protected readonly FlowLayoutPanel kennzahlen;
+        int hoverZeile = -1;
 
         protected LagerAnsicht(Lager l, string ueberschrift)
         {
             lager = l;
             Dock = DockStyle.Fill; BackColor = Design.Grund; Padding = new Padding(24, 18, 24, 18);
 
-            var kopf = new Panel { Dock = DockStyle.Top, Height = 82, BackColor = Design.Grund };
-            titel = new Label { Text = ueberschrift, Font = Design.Fett(16f), ForeColor = Design.Text, AutoSize = true, Left = 0, Top = 0, UseMnemonic = false };
-            zusammenfassung = new Label { Text = "", Font = Design.Schrift(9.5f), ForeColor = Design.Leise, AutoSize = true, Left = 2, Top = 38, UseMnemonic = false };
+            var kopf = new Panel { Dock = DockStyle.Top, Height = 64, BackColor = Design.Grund };
+            titel = new Label { Text = ueberschrift, Font = Design.Fett(20f), ForeColor = Design.Text, AutoSize = true, Left = 0, Top = 0, UseMnemonic = false };
+            zusammenfassung = new Label { Text = "", Font = Design.Schrift(9.5f), ForeColor = Design.Leise, AutoSize = true, Left = 2, Top = 40, UseMnemonic = false };
             kopf.Controls.Add(titel); kopf.Controls.Add(zusammenfassung);
+            // Kennzahlen als kleine Karten
+            kennzahlen = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 92, BackColor = Design.Grund, WrapContents = false, Padding = new Padding(0, 6, 0, 10) };
 
             knoepfe = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 46, BackColor = Design.Grund, WrapContents = false, Padding = new Padding(0, 4, 0, 6) };
             nurNachbestellen = new CheckBox { Text = "Nur nachzubestellende", AutoSize = true, Margin = new Padding(14, 9, 0, 0), ForeColor = Design.Text, Font = Design.Schrift(9.5f) };
@@ -39,13 +43,17 @@ namespace DruckManager
                 ColumnHeadersHeight = 46, EnableHeadersVisualStyles = false, CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, GridColor = Design.Rand,
                 Font = Design.Schrift(9.5f), EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2
             };
-            tabelle.RowTemplate.Height = 34;
+            tabelle.RowTemplate.Height = 40;
+            tabelle.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+            typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(tabelle, true, null);
+            tabelle.CellPainting += ZellenZeichnen;
+            tabelle.CellMouseEnter += (s, a) => { if (a.RowIndex != hoverZeile) { int alt = hoverZeile; hoverZeile = a.RowIndex; if (alt >= 0 && alt < tabelle.Rows.Count) tabelle.InvalidateRow(alt); if (a.RowIndex >= 0) tabelle.InvalidateRow(a.RowIndex); } };
+            tabelle.MouseLeave += (s, a) => { int alt = hoverZeile; hoverZeile = -1; if (alt >= 0 && alt < tabelle.Rows.Count) tabelle.InvalidateRow(alt); };
             tabelle.ColumnHeadersDefaultCellStyle.BackColor = Design.Flaeche;
             tabelle.ColumnHeadersDefaultCellStyle.ForeColor = Design.Leise;
             tabelle.ColumnHeadersDefaultCellStyle.Font = Design.Fett(8.75f);
             tabelle.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
             tabelle.ColumnHeadersDefaultCellStyle.SelectionBackColor = Design.Flaeche;
-            tabelle.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
             tabelle.DefaultCellStyle.SelectionBackColor = Design.AkzentHell;
             tabelle.DefaultCellStyle.SelectionForeColor = Design.Text;
             tabelle.DefaultCellStyle.ForeColor = Design.Text;
@@ -53,6 +61,7 @@ namespace DruckManager
             tabelle.CellFormatting += (s, a) =>
             {
                 if (a.ColumnIndex < 0 || a.RowIndex < 0) return;
+                if (a.RowIndex == hoverZeile && !tabelle.Rows[a.RowIndex].Selected) a.CellStyle.BackColor = Color.FromArgb(248, 250, 252);
                 if (tabelle.Columns[a.ColumnIndex].DataPropertyName == "Status" && a.Value is string)
                 {
                     bool warn = ((string)a.Value).StartsWith("⚠");
@@ -110,7 +119,7 @@ namespace DruckManager
 
             var rahmen = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 10, 14) };
             rahmen.Controls.Add(tabelle);
-            Controls.Add(rahmen); Controls.Add(knoepfe); Controls.Add(kopf);
+            Controls.Add(rahmen); Controls.Add(knoepfe); Controls.Add(kennzahlen); Controls.Add(kopf);
         }
 
         protected Button Knopf(string text, bool haupt, EventHandler h)
@@ -126,16 +135,80 @@ namespace DruckManager
             foreach (DataGridViewColumn c in tabelle.Columns)
             {
                 c.SortMode = DataGridViewColumnSortMode.NotSortable;
-                if (c.DataPropertyName == "Status" || c.DataPropertyName == "Bestand") { c.ReadOnly = true; c.DefaultCellStyle.BackColor = Design.GrauHell; }
+                if (c.DataPropertyName == "Status" || c.DataPropertyName == "Bestand") { c.ReadOnly = true; c.DefaultCellStyle.Font = Design.Fett(9.5f); }
+                if (c.DataPropertyName == "Status") c.MinimumWidth = 150;
                 if (c.ValueType == typeof(double) || c.ValueType == typeof(int)) { c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight; c.FillWeight = 55; }
                 if (c.DataPropertyName == "Preis") c.DefaultCellStyle.Format = "0.00";
                 if (c.DataPropertyName == "Notiz" || c.DataPropertyName == "Link") c.FillWeight = 120;
                 if (c.DataPropertyName == "Link") { c.ReadOnly = true; c.HeaderText = "Shops"; c.FillWeight = 230; c.MinimumWidth = 190; c.ToolTipText = "Klicken = Shop öffnen · F2 = Shops und Preise bearbeiten · ★ = günstigster"; }
                 if (c.DataPropertyName == "Notiz") c.FillWeight = 90;
                 if (c.DataPropertyName == "Gewogen" || c.DataPropertyName == "Leerspule") c.FillWeight = 72;
-                if (c.DataPropertyName == "Gewogen") { c.DefaultCellStyle.BackColor = Design.AkzentHell; c.ToolTipText = "Angebrochene Rolle wiegen und das Gewicht MIT Spule eintragen – der Rest wird automatisch berechnet (Gewogen − Leere Rolle)."; }
+                if (c.DataPropertyName == "Gewogen") { c.DefaultCellStyle.BackColor = Color.FromArgb(245, 249, 255); c.ToolTipText = "Angebrochene Rolle wiegen und das Gewicht MIT Spule eintragen – der Rest wird automatisch berechnet (Gewogen − Leere Rolle)."; }
                 if (c.DataPropertyName == "Leerspule") c.ToolTipText = "Gewicht der leeren Spule in Gramm (einmal eine leere Rolle wiegen).";
                 if (c.DataPropertyName == "Angebrochen") c.ToolTipText = "Filament auf der angebrochenen Rolle (ohne Spule).";
+            }
+        }
+
+        // ---------------- Kennzahl-Karten
+        protected void Kennzahlen(params Kennzahl[] l)
+        {
+            kennzahlen.SuspendLayout();
+            while (kennzahlen.Controls.Count > l.Length) { var c = kennzahlen.Controls[kennzahlen.Controls.Count - 1]; kennzahlen.Controls.Remove(c); c.Dispose(); }
+            for (int i = 0; i < l.Length; i++)
+            {
+                KennzahlKarte k;
+                if (i < kennzahlen.Controls.Count) k = (KennzahlKarte)kennzahlen.Controls[i];
+                else { k = new KennzahlKarte { Width = 200, Height = 74, Margin = new Padding(0, 0, 14, 0) }; kennzahlen.Controls.Add(k); }
+                k.Setzen(l[i]);
+            }
+            kennzahlen.ResumeLayout();
+        }
+
+        // ---------------- Zellen: Farbpunkt, Status-Plakette, Kopfzeile
+        void ZellenZeichnen(object sender, DataGridViewCellPaintingEventArgs e)
+        {
+            var g = e.Graphics;
+            if (e.RowIndex == -1 && e.ColumnIndex >= 0)
+            {
+                using (var b = new SolidBrush(Design.Flaeche)) g.FillRectangle(b, e.CellBounds);
+                var r = new Rectangle(e.CellBounds.X + 8, e.CellBounds.Y, e.CellBounds.Width - 10, e.CellBounds.Height);
+                var al = tabelle.Columns[e.ColumnIndex].DefaultCellStyle.Alignment == DataGridViewContentAlignment.MiddleRight ? TextFormatFlags.Right : TextFormatFlags.Left;
+                TextRenderer.DrawText(g, (e.Value as string ?? "").ToUpperInvariant(), Design.Fett(8f), r, Design.Leise,
+                    al | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                using (var p = new Pen(Design.Rand)) g.DrawLine(p, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
+                e.Handled = true; return;
+            }
+            if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+            string sp = tabelle.Columns[e.ColumnIndex].DataPropertyName;
+            if (sp == "Status" && e.FormattedValue is string)
+            {
+                e.PaintBackground(e.CellBounds, true);
+                string t = (string)e.FormattedValue;
+                bool warn = t.StartsWith("⚠");
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                string text = warn ? t.Replace("⚠", "").Trim() : "Auf Lager";
+                Design.Plakette(g, (warn ? "● " : "● ") + text, Design.Fett(8.25f), e.CellBounds.X + 8, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2,
+                    warn ? Design.OrangeHell : Design.GruenHell, warn ? Design.Orange : Design.Gruen, false);
+                e.Handled = true; return;
+            }
+            if (sp == "Farbe" && e.FormattedValue is string && ((string)e.FormattedValue).Trim().Length > 0 && (string)e.FormattedValue != "?")
+            {
+                var farben = Farbmuster.Erkennen((string)e.FormattedValue);
+                if (farben.Count == 0) return;
+                e.PaintBackground(e.CellBounds, true);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                int d = 14, x = e.CellBounds.X + 8, y = e.CellBounds.Y + (e.CellBounds.Height - d) / 2;
+                var kreis = new Rectangle(x, y, d, d);
+                for (int i = 0; i < farben.Count; i++)
+                {
+                    float start = 90 + 360f * i / farben.Count, w = 360f / farben.Count;
+                    using (var b = new SolidBrush(farben[i])) { if (farben.Count == 1) g.FillEllipse(b, kreis); else g.FillPie(b, kreis, start, w); }
+                }
+                using (var p = new Pen(Color.FromArgb(60, 15, 23, 42))) g.DrawEllipse(p, kreis);
+                bool sel = (e.State & DataGridViewElementStates.Selected) != 0;
+                TextRenderer.DrawText(g, (string)e.FormattedValue, e.CellStyle.Font, new Rectangle(x + d + 8, e.CellBounds.Y, e.CellBounds.Right - x - d - 10, e.CellBounds.Height),
+                    sel ? e.CellStyle.SelectionForeColor : e.CellStyle.ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                e.Handled = true;
             }
         }
 
@@ -280,10 +353,15 @@ namespace DruckManager
             double kosten = l.Sum(f => f.Nachbestellen * f.Preis);
             double gesamt = l.Sum(f => f.Voll * f.Rollengewicht + f.Angebrochen);
             string ordner = FotoOrdner != null ? FotoOrdner() : "";
-            zusammenfassung.Text = l.Count + " Sorten · " + l.Sum(f => f.Voll) + " volle Rollen · " + (gesamt / 1000.0).ToString("0.0") + " kg Bestand" +
-                (nach > 0 ? "   ·   ⚠ " + nach + " Sorte(n) nachbestellen" + (kosten > 0 ? " (ca. " + Fmt.Eur(kosten) + ")" : "") : "   ·   ✓ nichts nachzubestellen") +
-                (ordner.Length > 0 ? "\nFotos vom Etikett in diesen Ordner legen, dann werden sie automatisch eingelesen: " + ordner : "");
-            zusammenfassung.ForeColor = nach > 0 ? Design.Orange : Design.Leise;
+            double wert = l.Sum(f => f.Rollengewicht > 0 && f.Preis > 0 ? (f.Voll * f.Rollengewicht + f.Angebrochen) / f.Rollengewicht * f.Preis : 0);
+            Kennzahlen(
+                new Kennzahl("Sorten", l.Count.ToString(), null, Design.Akzent),
+                new Kennzahl("Volle Rollen", l.Sum(f => f.Voll).ToString(), null, Design.Akzent),
+                new Kennzahl("Bestand", (gesamt / 1000.0).ToString("0.0") + " kg", null, Design.Akzent),
+                new Kennzahl("Nachbestellen", nach.ToString(), nach > 0 && kosten > 0 ? "ca. " + Fmt.Eur(kosten) : nach > 0 ? "Sorten" : "alles da", nach > 0 ? Design.Orange : Design.Gruen),
+                new Kennzahl("Lagerwert", Fmt.Eur(wert), "nach günstigstem Preis", Design.Akzent));
+            zusammenfassung.Text = ordner.Length > 0 ? "Etikett-Fotos in „" + ordner + "“ legen oder „Mit dem Handy“ – sie werden automatisch eingelesen." : "";
+            zusammenfassung.ForeColor = Design.Leise;
             if (nurNachbestellen.Checked) Filtern();
             tabelle.Invalidate();
         }
@@ -371,9 +449,13 @@ namespace DruckManager
             int nach = l.Count(t => t.Nachbestellen > 0);
             double kosten = l.Sum(t => t.Nachbestellen * t.Preis);
             var jeKat = Teil.Kategorien.Select(k => k + ": " + l.Where(t => t.Kategorie == k).Sum(t => t.Anzahl)).ToList();
-            zusammenfassung.Text = l.Count + " Teile · " + string.Join(" · ", jeKat) +
-                (nach > 0 ? "   ·   ⚠ " + nach + " Teil(e) nachbestellen" + (kosten > 0 ? " (ca. " + Fmt.Eur(kosten) + ")" : "") : "   ·   ✓ nichts nachzubestellen");
-            zusammenfassung.ForeColor = nach > 0 ? Design.Orange : Design.Leise;
+            Kennzahlen(
+                new Kennzahl("Teile", l.Count.ToString(), null, Design.Akzent),
+                new Kennzahl("Stück gesamt", l.Sum(t => t.Anzahl).ToString(), null, Design.Akzent),
+                new Kennzahl("Nachbestellen", nach.ToString(), nach > 0 && kosten > 0 ? "ca. " + Fmt.Eur(kosten) : nach > 0 ? "Teile" : "alles da", nach > 0 ? Design.Orange : Design.Gruen),
+                new Kennzahl("Lagerwert", Fmt.Eur(l.Sum(t => t.Anzahl * t.Preis)), null, Design.Akzent));
+            zusammenfassung.Text = string.Join("   ·   ", jeKat);
+            zusammenfassung.ForeColor = Design.Leise;
             if (nurNachbestellen.Checked || (filter != null && filter.SelectedIndex > 0)) Filtern();
             tabelle.Invalidate();
         }
