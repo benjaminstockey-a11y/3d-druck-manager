@@ -189,6 +189,13 @@ namespace DruckManager
         {
             sorte = null;
             string text = TextAusBild(bild);
+            return TextEintragen(text, hinzufuegen, out sorte);
+        }
+
+        // erkannten Etikett-Text auswerten und als Sorte eintragen (Bestand +1)
+        public string TextEintragen(string text, bool hinzufuegen, out Filament sorte)
+        {
+            sorte = null;
             if (string.IsNullOrWhiteSpace(text)) return "Auf dem Foto wurde kein Text erkannt – bitte das Etikett gerade und scharf fotografieren.";
             var erk = Etikett.Auswerten(text);
             lock (Filamente)
@@ -222,11 +229,16 @@ namespace DruckManager
             string klein = VerkleinertesBild(bild);
             try
             {
-                string key = (bib.Einst.GoogleVisionKey ?? "").Trim();
-                if (key.Length > 0)
+                // zuerst Google ueber den eigenen Server (genauer), bei Fehler oder ohne Server Windows
+                if (ServerDa)
                 {
-                    try { return GoogleVision(klein, key); }
-                    catch (Exception ex) { Debug.WriteLine(ex.Message); }   // bei Fehler auf Windows zurueckfallen
+                    try
+                    {
+                        var r = Server("ocr", new Dictionary<string, object> { { "b64", Convert.ToBase64String(File.ReadAllBytes(klein)) }, { "mime", "image/jpeg" } });
+                        string t = r.ContainsKey("text") ? r["text"] as string : null;
+                        if (!string.IsNullOrWhiteSpace(t) && t.Trim().Length >= 4) return t;
+                    }
+                    catch (Exception ex) { Debug.WriteLine(ex.Message); }
                 }
                 return WindowsOcr(klein);
             }
@@ -263,23 +275,32 @@ namespace DruckManager
             return ziel;
         }
 
-        static string GoogleVision(string bild, string key)
+        // ---------------- eigener Google-Server (Apps Script, siehe server/Code.gs)
+        public bool ServerDa { get { return (bib.Einst.ServerUrl ?? "").Trim().StartsWith("https://script.google.com/") && (bib.Einst.ServerKey ?? "").Trim().Length > 0; } }
+
+        public Dictionary<string, object> Server(string ereignis, Dictionary<string, object> daten)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            string b64 = Convert.ToBase64String(File.ReadAllBytes(bild));
-            string body = "{\"requests\":[{\"image\":{\"content\":\"" + b64 + "\"},\"features\":[{\"type\":\"TEXT_DETECTION\"}]}]}";
-            var req = (HttpWebRequest)WebRequest.Create("https://vision.googleapis.com/v1/images:annotate?key=" + Uri.EscapeDataString(key));
-            req.Method = "POST"; req.ContentType = "application/json"; req.Timeout = 30000;
-            var daten = Encoding.UTF8.GetBytes(body);
-            using (var s = req.GetRequestStream()) s.Write(daten, 0, daten.Length);
+            var d = daten == null ? new Dictionary<string, object>() : new Dictionary<string, object>(daten);
+            d["event"] = ereignis; d["key"] = (bib.Einst.ServerKey ?? "").Trim();
+            var req = (HttpWebRequest)WebRequest.Create(bib.Einst.ServerUrl.Trim());
+            req.Method = "POST"; req.ContentType = "application/json"; req.Timeout = 90000; req.AllowAutoRedirect = true;
+            var bytes = Encoding.UTF8.GetBytes(Js().Serialize(d));
+            using (var st = req.GetRequestStream()) st.Write(bytes, 0, bytes.Length);
             string antwort;
             using (var r = (HttpWebResponse)req.GetResponse()) using (var sr = new StreamReader(r.GetResponseStream(), Encoding.UTF8)) antwort = sr.ReadToEnd();
-            var j = Js().DeserializeObject(antwort) as Dictionary<string, object>;
-            var resp = (j["responses"] as object[])[0] as Dictionary<string, object>;
-            object fta;
-            if (resp != null && resp.TryGetValue("fullTextAnnotation", out fta)) return (fta as Dictionary<string, object>)["text"] as string ?? "";
-            if (resp != null && resp.ContainsKey("error")) throw new Exception("Google Vision: " + Js().Serialize(resp["error"]));
-            return "";
+            Dictionary<string, object> j;
+            try { j = Js().DeserializeObject(antwort) as Dictionary<string, object>; }
+            catch (Exception) { throw new Exception("Der Server hat nicht richtig geantwortet – ist die Web-App-Adresse richtig und für „Jeder“ freigegeben?"); }
+            if (j == null) throw new Exception("Keine Antwort vom Server.");
+            object ok; if (!j.TryGetValue("ok", out ok) || !(ok is bool) || !(bool)ok)
+            {
+                object fe; j.TryGetValue("error", out fe);
+                var ex = new Exception(fe as string ?? "Fehler vom Server.");
+                object ab; if (j.TryGetValue("abgelaufen", out ab) && ab is bool && (bool)ab) ex.Data["abgelaufen"] = true;
+                throw ex;
+            }
+            return j;
         }
 
         const string OcrSkript = @"param($p)

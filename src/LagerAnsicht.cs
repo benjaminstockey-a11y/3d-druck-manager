@@ -128,6 +128,16 @@ namespace DruckManager
             quelle = new BindingSource { DataSource = lager.Filamente };
             tabelle.DataSource = quelle;
             Knopf("＋  Neue Sorte", true, (s, a) => { var f = new Filament(); lager.Filamente.Add(f); lager.Speichern(); Markiere(f); });
+            Knopf("📱  Mit dem Handy", false, (s, a) =>
+            {
+                if (!lager.ServerDa)
+                {
+                    MessageBox.Show(this, "Für das Handy wird der eigene Google-Server gebraucht.\nIn den Einstellungen unter „Filament-Fotos“ die Web-App-Adresse und den Schlüssel eintragen.", "3D-Druck-Manager");
+                    return;
+                }
+                using (var d = new HandyDialog(lager)) d.ShowDialog(this);
+                Aktualisieren();
+            });
             Knopf("📷  Foto einlesen …", false, (s, a) => FotoWaehlen());
             Knopf("＋1 Rolle", false, (s, a) => { var f = Auswahl<Filament>(); if (f != null) { f.Voll++; Neu(lager.Filamente, f); } });
             Knopf("Rolle anbrechen", false, (s, a) =>

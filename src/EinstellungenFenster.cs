@@ -8,7 +8,7 @@ namespace DruckManager
     public class EinstellungenFenster : Form
     {
         readonly Bibliothek bib;
-        TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere, tFotos, tGoogle;
+        TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere, tFotos, tServer, tKey;
         CheckBox cUeb, cAuto, cTest, cVirt;
         NumericUpDown nFil, nStrom, nWatt, nFehl, nVersch, nArbeit, nLohn, nAuf, nMin, nRund;
 
@@ -48,10 +48,13 @@ namespace DruckManager
 
             Titel("Filament-Fotos", ref y);
             tFotos = Pfad("Ordner für Etikett-Fotos:", string.IsNullOrWhiteSpace(st.FotoOrdner) ? Lager.StandardFotoOrdner : st.FotoOrdner, true, ref y);
-            Controls.Add(new Label { Text = "Google-Vision-Schlüssel:", Left = 14, Top = y + 3, Width = 185 });
-            tGoogle = new TextBox { Left = 200, Top = y, Width = 476, Text = st.GoogleVisionKey ?? "", UseSystemPasswordChar = true };
-            Controls.Add(tGoogle); y += 32;
-            Hinweis("Leer lassen = Windows-Texterkennung (kostenlos, offline). Mit Schlüssel liest Google Cloud Vision das Etikett (1000 Fotos/Monat gratis).", ref y);
+            Controls.Add(new Label { Text = "Google-Server (Web-App):", Left = 14, Top = y + 3, Width = 185 });
+            tServer = new TextBox { Left = 200, Top = y, Width = 476, Text = st.ServerUrl ?? "" };
+            Controls.Add(tServer); y += 32;
+            Controls.Add(new Label { Text = "Server-Schlüssel:", Left = 14, Top = y + 3, Width = 185 });
+            tKey = new TextBox { Left = 200, Top = y, Width = 476, Text = st.ServerKey ?? "", UseSystemPasswordChar = true };
+            Controls.Add(tKey); y += 32;
+            Hinweis("Für „📱 Mit dem Handy“: Google liest die Etiketten (kostenlos). Ohne Server liest die Windows-Texterkennung Fotos aus dem Ordner.", ref y);
 
             Titel("Preise", ref y);
             int y0 = y;
@@ -148,7 +151,8 @@ namespace DruckManager
             st.Testversionen = cTest.Checked;
             st.VirtuellAus = !cVirt.Checked;
             st.FotoOrdner = tFotos.Text.Trim();
-            st.GoogleVisionKey = tGoogle.Text.Trim();
+            st.ServerUrl = tServer.Text.Trim();
+            st.ServerKey = tKey.Text.Trim();
             try { Programm.Autostart = cAuto.Checked; } catch (Exception) { }
         }
     }
