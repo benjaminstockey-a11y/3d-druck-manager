@@ -45,7 +45,7 @@ namespace DruckManager
             tabelle.ColumnHeadersDefaultCellStyle.Font = Design.Fett(8.75f);
             tabelle.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
             tabelle.ColumnHeadersDefaultCellStyle.SelectionBackColor = Design.Flaeche;
-            tabelle.ColumnHeaderBorderStyle = DataGridViewHeaderBorderStyle.Single;
+            tabelle.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
             tabelle.DefaultCellStyle.SelectionBackColor = Design.AkzentHell;
             tabelle.DefaultCellStyle.SelectionForeColor = Design.Text;
             tabelle.DefaultCellStyle.ForeColor = Design.Text;
