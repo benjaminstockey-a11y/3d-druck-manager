@@ -125,7 +125,7 @@ namespace DruckManager
                 if (c.ValueType == typeof(double) || c.ValueType == typeof(int)) { c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight; c.FillWeight = 55; }
                 if (c.DataPropertyName == "Preis") c.DefaultCellStyle.Format = "0.00";
                 if (c.DataPropertyName == "Notiz" || c.DataPropertyName == "Link") c.FillWeight = 120;
-                if (c.DataPropertyName == "Link") { c.ReadOnly = true; c.HeaderText = "Shops"; c.FillWeight = 170; c.ToolTipText = "Klicken = Shop öffnen · F2 = Shops und Preise bearbeiten · ★ = günstigster"; }
+                if (c.DataPropertyName == "Link") { c.ReadOnly = true; c.HeaderText = "Shops"; c.FillWeight = 230; c.MinimumWidth = 190; c.ToolTipText = "Klicken = Shop öffnen · F2 = Shops und Preise bearbeiten · ★ = günstigster"; }
                 if (c.DataPropertyName == "Notiz") c.FillWeight = 90;
                 if (c.DataPropertyName == "Gewogen" || c.DataPropertyName == "Leerspule") c.FillWeight = 72;
                 if (c.DataPropertyName == "Gewogen") { c.DefaultCellStyle.BackColor = Design.AkzentHell; c.ToolTipText = "Angebrochene Rolle wiegen und das Gewicht MIT Spule eintragen – der Rest wird automatisch berechnet (Gewogen − Leere Rolle)."; }
