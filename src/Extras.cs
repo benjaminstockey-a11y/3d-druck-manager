@@ -142,4 +142,78 @@ namespace DruckManager
             return new Posten { Was = was, Menge = menge, Shop = shop, Preis = mitPreis != null ? mitPreis.Preis : preis };
         }
     }
+
+    // ------------------------------------------------------------ Bestand aufs Handy (ueber den eigenen Google-Server)
+    public static class HandyBestand
+    {
+        static string letzte = "";
+        static readonly object sperre = new object();
+
+        static Dictionary<string, object> Shop(string link)
+        {
+            var l = ShopLinks.Lesen(link);
+            var s = l.Where(x => x.Preis > 0).OrderBy(x => x.Preis).FirstOrDefault() ?? l.FirstOrDefault();
+            if (s == null) return null;
+            return new Dictionary<string, object> { { "n", s.Name }, { "u", s.Url }, { "p", s.Preis } };
+        }
+
+        public static Dictionary<string, object> Daten(Lager lager)
+        {
+            var fil = lager.Filamente.Select(f => (object)new Dictionary<string, object> {
+                { "n", f.Name }, { "f", f.Farbe ?? "" }, { "m", f.Material ?? "" }, { "voll", f.Voll }, { "rest", Math.Round(f.Angebrochen) },
+                { "best", f.Bestand }, { "nach", f.Nachbestellen }, { "trock", f.TrocknenFaellig }, { "shop", Shop(f.Link) } }).ToList();
+            var tei = lager.Teile.Select(t => (object)new Dictionary<string, object> {
+                { "n", t.Name ?? "" }, { "k", t.Kategorie ?? "" }, { "anz", t.Anzahl }, { "min", t.Mindest }, { "nach", t.Nachbestellen }, { "shop", Shop(t.Link) } }).ToList();
+            return new Dictionary<string, object> { { "filamente", fil }, { "teile", tei }, { "warte", lager.Warteschlange.Count } };
+        }
+
+        public static string Token(Einstellungen st, Action speichern)
+        {
+            if (string.IsNullOrEmpty(st.BestandToken) || st.BestandToken.Length < 20)
+            {
+                st.BestandToken = (Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N")).Substring(0, 40);
+                if (speichern != null) speichern();
+            }
+            return st.BestandToken;
+        }
+
+        // hochladen, wenn sich etwas geaendert hat (oder mitQr = fuer die Anzeige des QR-Codes)
+        public static Dictionary<string, object> Hochladen(Lager lager, Einstellungen st, Action speichern, bool mitQr)
+        {
+            if (!lager.ServerDa) return null;
+            Dictionary<string, object> daten = null;
+            lager.UiAufrufSicher(() => daten = Daten(lager));
+            string sig = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(daten);
+            lock (sperre)
+            {
+                if (!mitQr && sig == letzte) return null;
+                var r = lager.Server("bestand", new Dictionary<string, object> { { "lesetoken", Token(st, speichern) }, { "daten", daten }, { "qr", mitQr } });
+                if (r.ContainsKey("ok") && r["ok"] is bool && (bool)r["ok"]) letzte = sig;
+                return r;
+            }
+        }
+
+        public static void Zeigen(IWin32Window owner, Lager lager, Einstellungen st, Action speichern)
+        {
+            if (!lager.ServerDa) { MessageBox.Show(owner, "Dafür wird der eigene Google-Server gebraucht (Einstellungen → Filament-Fotos).", "Bestand aufs Handy"); return; }
+            Dictionary<string, object> r;
+            try { r = Hochladen(lager, st, speichern, true); }
+            catch (Exception ex) { MessageBox.Show(owner, "Server nicht erreichbar: " + ex.Message, "Bestand aufs Handy"); return; }
+            if (r == null || !r.ContainsKey("qr")) { MessageBox.Show(owner, "Der Server kennt diese Funktion noch nicht – bitte den Google-Server aktualisieren.\n" + (r != null && r.ContainsKey("error") ? r["error"] : ""), "Bestand aufs Handy"); return; }
+            using (var d = new Form { Text = "Bestand aufs Handy", Width = 430, Height = 560, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Design.Schrift(10f), BackColor = Design.Flaeche })
+            {
+                var pb = new PictureBox { Left = 50, Top = 16, Width = 310, Height = 310, SizeMode = PictureBoxSizeMode.Zoom };
+                try { pb.Image = Image.FromStream(new MemoryStream(Convert.FromBase64String(r["qr"] as string))); } catch (Exception) { }
+                var l = new Label { Left = 20, Top = 336, Width = 380, Height = 120, ForeColor = Design.Text, Text =
+                    "QR-Code einmal mit dem Handy scannen und die Seite als Lesezeichen bzw. „Zum Startbildschirm hinzufügen“ speichern.\n\nDort siehst du jederzeit Filament, Ersatzteile und die Einkaufsliste – das Programm aktualisiert den Stand automatisch." };
+                var url = r.ContainsKey("url") ? r["url"] as string : "";
+                var kopie = new Button { Text = "Link kopieren", Left = 20, Top = 466, Width = 170, Height = 32 };
+                var zu = new Button { Text = "Schließen", Left = 230, Top = 466, Width = 170, Height = 32, DialogResult = DialogResult.Cancel };
+                kopie.Click += (s, a) => { try { Clipboard.SetText(url); kopie.Text = "✓ Kopiert"; } catch (Exception) { } };
+                Design.Knopf(kopie, false); Design.Knopf(zu, true);
+                d.Controls.AddRange(new Control[] { pb, l, kopie, zu }); d.CancelButton = zu;
+                d.ShowDialog(owner);
+            }
+        }
+    }
 }

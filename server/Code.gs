@@ -9,6 +9,7 @@
 //   Programm  -> ocr        : einzelnes Foto lesen (Foto-Ordner / Foto einlesen …)
 const KEY = 'HIER_SCHLUESSEL_EINTRAGEN';
 const HANDY_URL = 'https://benjaminstockey-a11y.github.io/3d-druck-manager/handy/';
+const BESTAND_URL = 'https://benjaminstockey-a11y.github.io/3d-druck-manager/handy/bestand.html';
 const MINUTEN = 30;
 
 function doPost(e) {
@@ -17,12 +18,14 @@ function doPost(e) {
   const ev = String((d && d.event) || '');
   try {
     if (/^h_(check|foto)$/.test(ev)) return out(handy(d));
+    if (ev === 'b_lesen') return out(bestandLesen(d));
     if (!d || d.key !== KEY) return out({ ok: false, error: 'Nicht berechtigt.' });
     if (ev === 'start') return out(start(d));
     if (ev === 'ergebnis') return out(ergebnis(d));
     if (ev === 'ende') { CacheService.getScriptCache().remove('s_' + tok(d.token)); return out({ ok: true }); }
     if (ev === 'ocr') return out({ ok: true, text: googleOcr(foto(d.b64), mime(d.mime)) });
     if (ev === 'ping') return out({ ok: true });
+    if (ev === 'bestand') return out(bestandSetzen(d));
     return out({ ok: false, error: 'Unbekannte Anfrage.' });
   } catch (x) {
     return out({ ok: false, error: x.message });
@@ -273,3 +276,34 @@ function qrBmpBase64(text, px) {
   return Utilities.base64Encode(b.map(function (v) { return v > 127 ? v - 256 : v; }));
 }
 
+
+
+// ---------------- Bestand fuers Handy (nur lesen): das Programm laedt eine Zusammenfassung hoch,
+// die Handy-Seite liest sie mit einem geheimen Lese-Schluessel (steht im QR-Code).
+function bestandSetzen(d) {
+  const lt = String(d.lesetoken || '').replace(/[^a-f0-9]/g, '').slice(0, 64);
+  if (lt.length < 20) throw new Error('Lese-Schlüssel fehlt.');
+  const daten = JSON.stringify(d.daten || {});
+  if (daten.length > 400000) throw new Error('Bestand zu groß.');
+  const p = PropertiesService.getScriptProperties();
+  const alt = Number(p.getProperty('b_n') || 0);
+  const teile = [];
+  for (let i = 0; i < daten.length; i += 8000) teile.push(daten.slice(i, i + 8000));
+  const neu = { b_t: lt, b_n: String(teile.length), b_z: String(Date.now()) };
+  teile.forEach((t, i) => neu['b_' + i] = t);
+  p.setProperties(neu);
+  for (let i = teile.length; i < alt; i++) p.deleteProperty('b_' + i);
+  const server = ScriptApp.getService().getUrl();
+  const url = BESTAND_URL + '?t=' + lt + '&s=' + encodeURIComponent(server);
+  return d.qr ? { ok: true, url: url, qr: qrBmpBase64(url, 4) } : { ok: true, url: url };
+}
+
+function bestandLesen(d) {
+  const p = PropertiesService.getScriptProperties();
+  const lt = p.getProperty('b_t');
+  if (!lt || String(d.token || '') !== lt) return { ok: false, error: 'Link ungültig – bitte im Programm „Bestand aufs Handy“ neu öffnen.' };
+  const n = Number(p.getProperty('b_n') || 0);
+  let s = '';
+  for (let i = 0; i < n; i++) s += p.getProperty('b_' + i) || '';
+  return { ok: true, zeit: Number(p.getProperty('b_z') || 0), daten: s ? JSON.parse(s) : {} };
+}

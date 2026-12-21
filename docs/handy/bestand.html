@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f172a">
+<title>3D-Druck – Bestand</title>
+<style>
+  :root { --akzent: #2563eb; --text: #0f172a; --leise: #64748b; --rand: #e2e8f0; --grund: #f1f5f9; --gruen: #15803d; --gruenH: #dcfce7; --orange: #b45309; --orangeH: #fef3c7; --blauH: #eff6ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--grund); }
+  header { background: #0f172a; color: #fff; padding: 16px 18px; position: sticky; top: 0; z-index: 2; }
+  header b { font-size: 18px; } header span { display: block; color: #94a3b8; font-size: 12.5px; margin-top: 2px; }
+  main { padding: 14px 14px 40px; max-width: 640px; margin: 0 auto; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tabs button { flex: 1; border: 1px solid var(--rand); background: #fff; border-radius: 10px; padding: 10px 6px; font: 600 14px system-ui, sans-serif; color: var(--leise); }
+  .tabs button.an { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+  .karte { background: #fff; border: 1px solid var(--rand); border-radius: 14px; padding: 4px 14px; margin-bottom: 12px; }
+  .zeile { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--rand); }
+  .zeile:first-child { border-top: 0; }
+  .punkt { width: 16px; height: 16px; border-radius: 50%; flex: none; border: 1px solid rgba(15,23,42,.25); }
+  .mitte { flex: 1; min-width: 0; }
+  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .klein { color: var(--leise); font-size: 13px; }
+  .pill { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .ok { background: var(--gruenH); color: var(--gruen); } .warn { background: var(--orangeH); color: var(--orange); } .blau { background: var(--blauH); color: var(--akzent); }
+  a.shop { display: inline-block; margin-top: 4px; color: var(--akzent); font-weight: 600; text-decoration: none; font-size: 13.5px; }
+  .summe { display: flex; gap: 10px; margin-bottom: 12px; }
+  .summe div { flex: 1; background: #fff; border: 1px solid var(--rand); border-radius: 12px; padding: 10px 12px; }
+  .summe b { display: block; font-size: 20px; } .summe span { color: var(--leise); font-size: 11.5px; text-transform: uppercase; font-weight: 700; letter-spacing: .02em; }
+  .leer { color: var(--leise); text-align: center; padding: 24px 0; }
+  #fehler { display: none; color: #b91c1c; font-weight: 600; }
+</style>
+</head>
+<body>
+<header><b>◆ 3D-Druck – Bestand</b><span id="stand">wird geladen …</span></header>
+<main>
+  <p id="fehler"></p>
+  <div class="summe" id="summe"></div>
+  <div class="tabs"><button data-t="einkauf" class="an">🛒 Einkauf</button><button data-t="filament">🧵 Filament</button><button data-t="teile">🔧 Teile</button></div>
+  <div id="inhalt"></div>
+</main>
+<script>
+var p = new URLSearchParams(location.search), T = p.get("t") || "", S = p.get("s") || "", D = null, tab = "einkauf";
+function fehler(t) { var f = document.getElementById("fehler"); f.textContent = t; f.style.display = "block"; document.getElementById("stand").textContent = ""; }
+function esc(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function eur(v) { return (Number(v) || 0).toFixed(2).replace(".", ",") + " €"; }
+var FARBEN = [["schwarz","#1f2937"],["black","#1f2937"],["weiß","#fff"],["weiss","#fff"],["white","#fff"],["grau","#9ca3af"],["silber","#cbd5e1"],["rot","#dc2626"],["red","#dc2626"],["blau","#2563eb"],["blue","#2563eb"],["grün","#16a34a"],["green","#16a34a"],["gelb","#facc15"],["orange","#f97316"],["lila","#8b5cf6"],["violett","#8b5cf6"],["rosa","#f472b6"],["pink","#f472b6"],["braun","#92400e"],["beige","#e7d7b5"],["gold","#d4af37"],["bronze","#cd7f32"],["türkis","#14b8a6"],["klar","#e2e8f0"],["transparent","#e2e8f0"]];
+function farbe(t) {
+  t = String(t || "").toLowerCase(); var l = [];
+  t.split(/[\/,+&-]/).forEach(function (teil) { var b = null; FARBEN.forEach(function (f) { if (teil.indexOf(f[0]) >= 0 && (!b || f[0].length > b[0].length)) b = f; }); if (b && l.indexOf(b[1]) < 0) l.push(b[1]); });
+  if (!l.length) return "#e2e8f0";
+  if (l.length === 1) return l[0];
+  return "linear-gradient(90deg," + l[0] + " 50%," + l[1] + " 50%)";
+}
+function shop(s) { return s && s.u && /^https?:\/\//.test(s.u) ? "<a class='shop' href='" + esc(s.u) + "' target='_blank' rel='noopener'>🛒 " + esc(s.n) + (s.p > 0 ? " " + eur(s.p) : "") + "</a>" : ""; }
+function zeigen() {
+  if (!D) return;
+  document.querySelectorAll(".tabs button").forEach(function (b) { b.className = b.dataset.t === tab ? "an" : ""; });
+  var fil = D.filamente || [], tei = D.teile || [], h = "";
+  var nachF = fil.filter(function (f) { return f.nach > 0; }), nachT = tei.filter(function (t) { return t.nach > 0; });
+  var kg = 0; fil.forEach(function (f) { var m = /([\d.,]+)\s*g/.exec(f.best || ""); if (m) kg += parseFloat(m[1].replace(".", "").replace(",", ".")); });
+  document.getElementById("summe").innerHTML = "<div><span>Filament</span><b>" + (kg / 1000).toFixed(1).replace(".", ",") + " kg</b></div><div><span>Nachbestellen</span><b style='color:" + (nachF.length + nachT.length ? "var(--orange)" : "var(--gruen)") + "'>" + (nachF.length + nachT.length) + "</b></div><div><span>Warteschlange</span><b>" + (D.warte || 0) + "</b></div>";
+  if (tab === "einkauf") {
+    var l = nachF.map(function (f) { return { n: "🧵 " + f.n, m: f.nach + " Rolle(n)", s: f.shop }; }).concat(nachT.map(function (t) { return { n: "🔧 " + t.n, m: t.nach + " Stück", s: t.shop }; }));
+    var sum = 0; l.forEach(function (x) { if (x.s && x.s.p) sum += x.s.p * parseInt(x.m); });
+    h = l.length ? l.map(function (x) { return "<div class='zeile'><div class='mitte'><div class='name'>" + esc(x.n) + "</div><div class='klein'>" + esc(x.m) + "</div>" + shop(x.s) + "</div></div>"; }).join("") + (sum > 0 ? "<div class='zeile'><div class='mitte klein'>Summe ca.</div><b>" + eur(sum) + "</b></div>" : "")
+      : "<div class='leer'>Nichts nachzubestellen ✓</div>";
+  } else if (tab === "filament") {
+    h = fil.length ? fil.map(function (f) {
+      var pill = f.nach > 0 ? "<span class='pill warn'>" + f.nach + " nachbestellen</span>" : f.trock ? "<span class='pill blau'>trocknen</span>" : "<span class='pill ok'>auf Lager</span>";
+      return "<div class='zeile'><span class='punkt' style='background:" + farbe(f.f) + "'></span><div class='mitte'><div class='name'>" + esc(f.n) + "</div><div class='klein'>" + f.voll + " volle Rolle(n)" + (f.rest > 0 ? " + " + f.rest + " g Rest" : "") + " · " + esc(f.best) + "</div>" + shop(f.shop) + "</div>" + pill + "</div>";
+    }).join("") : "<div class='leer'>Noch kein Filament angelegt.</div>";
+  } else {
+    h = tei.length ? tei.map(function (t) {
+      return "<div class='zeile'><div class='mitte'><div class='name'>" + esc(t.n) + "</div><div class='klein'>" + esc(t.k) + " · " + t.anz + " Stück (min. " + t.min + ")</div>" + shop(t.shop) + "</div>" + (t.nach > 0 ? "<span class='pill warn'>" + t.nach + " nachbestellen</span>" : "<span class='pill ok'>ok</span>") + "</div>";
+    }).join("") : "<div class='leer'>Noch keine Ersatzteile angelegt.</div>";
+  }
+  document.getElementById("inhalt").innerHTML = "<div class='karte'>" + h + "</div>";
+}
+document.querySelectorAll(".tabs button").forEach(function (b) { b.onclick = function () { tab = b.dataset.t; zeigen(); }; });
+function laden() {
+  if (!/^[a-f0-9]{20,64}$/.test(T) || !/^https:\/\/script\.google(usercontent)?\.com\//.test(S)) { fehler("Ungültiger Link – bitte im Programm unter ☰ → „Bestand aufs Handy“ den QR-Code neu scannen."); return; }
+  fetch(S, { method: "POST", body: JSON.stringify({ event: "b_lesen", token: T }) }).then(function (r) { return r.json(); }).then(function (r) {
+    if (!r.ok) { fehler(r.error || "Fehler"); return; }
+    D = r.daten || {};
+    var z = new Date(r.zeit || 0);
+    document.getElementById("stand").textContent = "Stand: " + z.toLocaleDateString("de-DE") + " " + z.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    zeigen();
+  }).catch(function (e) { fehler("Keine Verbindung: " + e); });
+}
+laden();
+document.addEventListener("visibilitychange", function () { if (!document.hidden) laden(); });
+</script>
+</body>
+</html>

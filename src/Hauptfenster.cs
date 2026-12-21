@@ -129,6 +129,18 @@ namespace DruckManager
             // neue oder geaenderte Sorte (Handy, Foto, "Neue Sorte", Bearbeiten): Shops und Preis gleich holen
             var preisNeu = new Timer { Interval = 2500 };
             preisNeu.Tick += (s, a) => { preisNeu.Stop(); PreisAbruf.Anstossen(lager, false); };
+            // Handy-Bestandsseite aktuell halten (nur wenn sie einmal eingerichtet wurde)
+            var handyTimer = new Timer { Interval = 45000 };
+            handyTimer.Tick += (s, a) =>
+            {
+                handyTimer.Stop();
+                if (string.IsNullOrEmpty(bib.Einst.BestandToken)) return;
+                var th = new System.Threading.Thread(() => { try { HandyBestand.Hochladen(lager, bib.Einst, bib.SpeichereEinst, false); } catch (Exception) { } }) { IsBackground = true };
+                th.Start();
+            };
+            lager.Teile.ListChanged += (s, a) => { handyTimer.Stop(); handyTimer.Start(); };
+            lager.Filamente.ListChanged += (s, a) => { handyTimer.Stop(); handyTimer.Start(); };
+            lager.HistorieGeaendert += () => BeginInvokeSicher(() => { handyTimer.Stop(); handyTimer.Start(); });
             lager.Filamente.ListChanged += (s, a) =>
             {
                 if (a.ListChangedType == System.ComponentModel.ListChangedType.ItemAdded || a.ListChangedType == System.ComponentModel.ListChangedType.ItemChanged)
@@ -192,6 +204,7 @@ namespace DruckManager
             burger.DropDownItems.Add(new ToolStripSeparator());
             menue("⟳   Downloads prüfen", (s, a) => DownloadsPruefen());
             menue("📁   Sammlung im Explorer öffnen", (s, a) => SammlungOeffnen());
+            menue("📱   Bestand aufs Handy …", (s, a) => HandyBestand.Zeigen(this, lager, bib.Einst, bib.SpeichereEinst));
             menue("🔍   Doppelte Dateien finden …", (s, a) => DoppelteFinden());
             menue("⚙   Einstellungen", (s, a) => EinstellungenZeigen());
             menue("⬆   Nach Updates suchen", (s, a) => UpdateSuchen(true));
