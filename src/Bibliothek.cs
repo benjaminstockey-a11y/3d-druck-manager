@@ -27,6 +27,8 @@ namespace DruckManager
         public bool Analysiert { get; set; }
         public long Laenge { get; set; }
         public string Virtuell { get; set; }     // Hintergrund-Slicer: leer = noch nicht, sonst Profilname oder "Fehler: …"
+        public bool Favorit { get; set; }
+        public string Schlagworte { get; set; }  // durch Leerzeichen/Komma getrennt
 
         [ScriptIgnore] public string Name { get { return Path.GetFileName(Datei); } }
         [ScriptIgnore] public string Endung { get { return Path.GetExtension(Datei).TrimStart('.').ToUpperInvariant(); } }
@@ -61,6 +63,10 @@ namespace DruckManager
         public string SicherungOrdner { get; set; }   // leer = Dokumente\3D-Druck-Manager Sicherung
         public bool SicherungAus { get; set; }
         public DateTime LetzteSicherung { get; set; }
+        public string AngebotAbsender { get; set; }
+        public string AngebotFuss { get; set; }
+        public bool AngebotKleinunternehmer { get; set; }
+        public int AngebotNummer { get; set; }
         public bool Bereinigt150 { get; set; }
 
         public static Einstellungen Standard()

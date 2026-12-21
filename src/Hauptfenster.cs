@@ -22,7 +22,7 @@ namespace DruckManager
         static readonly Color Orange = Design.Orange;
         ToolStripLabel preisStatus; ToolStripButton bMax;
         Lager lager; FilamentAnsicht filamentAnsicht; TeileAnsicht teileAnsicht; Control modellAnsicht;
-        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; WarteschlangeAnsicht warteAnsicht; HistorieAnsicht histAnsicht; WartungAnsicht wartAnsicht; Button bWarte; ToolStripLabel sortLabel; Button bGedruckt;
+        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; WarteschlangeAnsicht warteAnsicht; HistorieAnsicht histAnsicht; WartungAnsicht wartAnsicht; Button bWarte, bAngebot; ToolStripLabel sortLabel; Button bGedruckt;
 
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
@@ -38,7 +38,7 @@ namespace DruckManager
         volatile string statusText;
         Timer uiTimer;
         string letzteProjektSignatur = "";
-        const string ALLE = "★ Alle Dateien", NEU = "★ Neu (letzte 7 Tage)";
+        const string ALLE = "★ Alle Dateien", NEU = "★ Neu (letzte 7 Tage)", FAV = "★ Favoriten";
 
         public Hauptfenster(Bibliothek b, bool versteckt)
         {
@@ -192,6 +192,7 @@ namespace DruckManager
             burger.DropDownItems.Add(new ToolStripSeparator());
             menue("⟳   Downloads prüfen", (s, a) => DownloadsPruefen());
             menue("📁   Sammlung im Explorer öffnen", (s, a) => SammlungOeffnen());
+            menue("🔍   Doppelte Dateien finden …", (s, a) => DoppelteFinden());
             menue("⚙   Einstellungen", (s, a) => EinstellungenZeigen());
             menue("⬆   Nach Updates suchen", (s, a) => UpdateSuchen(true));
             burger.DropDownItems.Add(new ToolStripSeparator());
@@ -252,6 +253,9 @@ namespace DruckManager
             lm.Items.Add("Neues Projekt aus Auswahl …", null, (s, a) => NeuesProjekt());
             lm.Items.Add(new ToolStripSeparator());
             lm.Items.Add("＋ Zur Druck-Warteschlange", null, (s, a) => ZurWarteschlange());
+            lm.Items.Add("📄 Angebot für Auswahl …", null, (s, a) => AngebotErstellen());
+            lm.Items.Add("★ Favorit an/aus", null, (s, a) => FavoritUmschalten());
+            lm.Items.Add("🏷 Schlagworte …", null, (s, a) => SchlagworteBearbeiten());
             lm.Items.Add(new ToolStripSeparator());
             lm.Items.Add("Neu auswerten (Bild, Gewicht, Zeit)", null, (s, a) => { foreach (var e in Auswahl()) { bildIndexEntfernen(e); bib.NeuAuswerten(e); } });
             lm.Items.Add("Im Ordner zeigen", null, (s, a) => ImOrdner());
@@ -449,7 +453,8 @@ namespace DruckManager
             bOrdner = Btn("Im Ordner zeigen", 890, (s, a) => ImOrdner(), false);
             bGedruckt = Btn("✓  Gedruckt – Filament abziehen …", 928, (s, a) => Gedruckt(), false);
             bWarte = Btn("＋  Zur Druck-Warteschlange", 966, (s, a) => ZurWarteschlange(), false);
-            lReicht = Lab(1010, 9f, FontStyle.Regular, Color.Black, 64);
+            bAngebot = Btn("📄  Angebot als PDF …", 1004, (s, a) => AngebotErstellen(), false);
+            lReicht = Lab(1048, 9f, FontStyle.Regular, Color.Black, 64);
             ZeigeDetails(null);
         }
         string vorschlagText = "";
@@ -543,6 +548,118 @@ namespace DruckManager
         // Druck fertig: Filamentverbrauch (Gewicht x Stueck) von einer Sorte abziehen
         void Gedruckt() { if (aktuell != null) GedrucktDialog(aktuell, (int)nStueck.Value); }
 
+        void AngebotErstellen()
+        {
+            var l = Auswahl().ToList();
+            if (l.Count == 0 && aktuell != null) l.Add(aktuell);
+            if (l.Count == 0) return;
+            Angebot.Dialog(this, bib, l.Select(x => new KeyValuePair<Eintrag, int>(x, l.Count == 1 ? (int)nStueck.Value : 1)).ToList());
+        }
+
+        void FavoritUmschalten()
+        {
+            var l = Auswahl().ToList(); if (l.Count == 0) return;
+            bool an = !l.All(x => x.Favorit);
+            foreach (var x in l) x.Favorit = an;
+            bib.Speichern(); letzteProjektSignatur = ""; Aktualisieren(); liste.Invalidate();
+            if (aktuell != null) ZeigeDetails(aktuell, true);
+        }
+
+        void SchlagworteBearbeiten()
+        {
+            var l = Auswahl().ToList(); if (l.Count == 0) return;
+            string vorher = l.Count == 1 ? (l[0].Schlagworte ?? "") : "";
+            using (var d = new Form { Text = "Schlagworte", Width = 460, Height = 190, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Design.Schrift(10f), BackColor = Design.Flaeche })
+            {
+                var lb = new Label { Left = 16, Top = 14, Width = 420, Height = 36, ForeColor = Design.Leise, Text = (l.Count == 1 ? l[0].Name : l.Count + " Dateien") + " – z. B. „geschenk weihnachten deko“. Die Suche findet sie dann." };
+                var tb = new TextBox { Left = 16, Top = 56, Width = 420, Text = vorher };
+                var ok = new Button { Text = "Speichern", Left = 226, Top = 98, Width = 100, Height = 30, DialogResult = DialogResult.OK };
+                var ab = new Button { Text = "Abbrechen", Left = 336, Top = 98, Width = 100, Height = 30, DialogResult = DialogResult.Cancel };
+                Design.Knopf(ok, true); Design.Knopf(ab, false);
+                d.Controls.AddRange(new Control[] { lb, tb, ok, ab }); d.AcceptButton = ok; d.CancelButton = ab;
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                string neu = string.Join(" ", tb.Text.Split(new[] { ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim().ToLowerInvariant()).Distinct());
+                foreach (var x in l)
+                    x.Schlagworte = l.Count == 1 ? neu : string.Join(" ", ((x.Schlagworte ?? "") + " " + neu).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Distinct());
+                bib.Speichern();
+                if (aktuell != null) ZeigeDetails(aktuell, true);
+            }
+        }
+
+        // gleiche Dateien (gleiche Groesse + gleicher Inhalt) finden; Doppelte wandern in den Ordner "_Doppelte" der Sammlung
+        void DoppelteFinden()
+        {
+            List<Eintrag> alle; lock (bib.Sperre) alle = bib.Eintraege.ToList();
+            Cursor = Cursors.WaitCursor; statusLabel.Text = "Suche doppelte Dateien …";
+            var gruppen = new List<List<Eintrag>>();
+            var t = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    foreach (var g in alle.GroupBy(e => { try { return new FileInfo(bib.Pfad(e)).Length; } catch (Exception) { return -1L; } }).Where(g => g.Key > 0 && g.Count() > 1))
+                    {
+                        var nachHash = g.GroupBy(e =>
+                        {
+                            try { using (var md5 = System.Security.Cryptography.MD5.Create()) using (var fs = File.OpenRead(bib.Pfad(e))) return BitConverter.ToString(md5.ComputeHash(fs)); }
+                            catch (Exception) { return Guid.NewGuid().ToString(); }
+                        });
+                        foreach (var h in nachHash.Where(h => h.Count() > 1)) gruppen.Add(h.OrderBy(x => x.Hinzu).ToList());
+                    }
+                }
+                catch (Exception) { }
+                BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = ""; DoppelteZeigen(gruppen); });
+            }) { IsBackground = true };
+            t.Start();
+        }
+
+        void DoppelteZeigen(List<List<Eintrag>> gruppen)
+        {
+            if (gruppen.Count == 0) { MessageBox.Show(this, "Keine doppelten Dateien gefunden ✓", "Doppelte Dateien"); return; }
+            int ueberzahl = gruppen.Sum(g => g.Count - 1);
+            long platz = gruppen.Sum(g => { try { return new FileInfo(bib.Pfad(g[0])).Length * (g.Count - 1); } catch (Exception) { return 0L; } });
+            using (var d = new Form { Text = "Doppelte Dateien", Width = 760, Height = 520, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(9.75f), BackColor = Design.Flaeche, MinimizeBox = false })
+            {
+                var kopf = new Label { Dock = DockStyle.Top, Height = 54, Padding = new Padding(14, 10, 14, 0), UseMnemonic = false,
+                    Text = gruppen.Count + " Datei(en) liegen mehrfach vor (" + ueberzahl + " Kopien, " + (platz / 1048576.0).ToString("0.0") + " MB).\nAngehakte Kopien werden in den Ordner „_Doppelte“ der Sammlung verschoben (nicht gelöscht). Die älteste Datei bleibt." };
+                var lv = new ListView { Dock = DockStyle.Fill, View = View.Details, CheckBoxes = true, FullRowSelect = true, BorderStyle = BorderStyle.None };
+                lv.Columns.Add("Datei", 430); lv.Columns.Add("Projekt", 200); lv.Columns.Add("Hinzugefügt", 100);
+                foreach (var g in gruppen)
+                    for (int i = 0; i < g.Count; i++)
+                    {
+                        var it = new ListViewItem(new[] { (i == 0 ? "✓ behalten: " : "   Kopie: ") + g[i].Datei, g[i].Projekt ?? "", g[i].Hinzu.ToString("dd.MM.yyyy") }) { Checked = i > 0, Tag = i > 0 ? g[i] : null };
+                        if (i == 0) it.ForeColor = Design.Gruen;
+                        lv.Items.Add(it);
+                    }
+                lv.ItemCheck += (s, a) => { if (lv.Items[a.Index].Tag == null) a.NewValue = CheckState.Unchecked; };
+                var unten = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 52, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(10) };
+                var ok = new Button { Text = "Angehakte verschieben", AutoSize = true, Height = 32, DialogResult = DialogResult.OK };
+                var ab = new Button { Text = "Abbrechen", AutoSize = true, Height = 32, DialogResult = DialogResult.Cancel };
+                Design.Knopf(ok, true); Design.Knopf(ab, false);
+                unten.Controls.Add(ab); unten.Controls.Add(ok);
+                d.Controls.Add(lv); d.Controls.Add(unten); d.Controls.Add(kopf);
+                d.CancelButton = ab;
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                string ziel = Path.Combine(bib.Einst.Bibliothek, "_Doppelte");
+                int n = 0;
+                foreach (ListViewItem it in lv.Items)
+                {
+                    var e = it.Tag as Eintrag; if (e == null || !it.Checked) continue;
+                    try
+                    {
+                        string q = bib.Pfad(e), z = Path.Combine(ziel, e.Datei);
+                        Directory.CreateDirectory(Path.GetDirectoryName(z));
+                        for (int k = 2; File.Exists(z); k++) z = Path.Combine(Path.GetDirectoryName(z), Path.GetFileNameWithoutExtension(e.Datei) + " (" + k + ")" + Path.GetExtension(e.Datei));
+                        File.Move(q, z);
+                        if (File.Exists(q + ".png")) try { File.Move(q + ".png", z + ".png"); } catch (Exception) { }
+                        n++;
+                    }
+                    catch (Exception) { }
+                }
+                var t = new System.Threading.Thread(() => { bib.Abgleichen(); bib.Speichern(); BeginInvokeSicher(() => { letzteProjektSignatur = ""; Aktualisieren(); statusLabel.Text = n + " doppelte Datei(en) nach „_Doppelte“ verschoben"; }); }) { IsBackground = true };
+                t.Start();
+            }
+        }
+
         void ZurWarteschlange()
         {
             var l = Auswahl().ToList();
@@ -617,6 +734,7 @@ namespace DruckManager
             string name = eintrag, zahl = "";
             if (eintrag.StartsWith(ALLE)) { name = "Alle Dateien"; lock (bib.Sperre) zahl = bib.Eintraege.Count.ToString(); }
             else if (eintrag.StartsWith(NEU)) { name = "Neu (7 Tage)"; int i = eintrag.LastIndexOf('('); zahl = i > 0 ? eintrag.Substring(i + 1).TrimEnd(')') : ""; }
+            else if (eintrag.StartsWith(FAV)) { name = "Favoriten"; int i = eintrag.LastIndexOf('('); zahl = i > 0 ? eintrag.Substring(i + 1).TrimEnd(')') : ""; }
             else { string p = ProjektVon(eintrag); if (p != eintrag) { zahl = eintrag.Substring(p.Length).Trim().Trim('(', ')'); name = p; } }
             bool fest = eintrag.StartsWith("★");
             var font = fest || sel ? Design.Fett(9.75f) : projektListe.Font;
@@ -624,9 +742,9 @@ namespace DruckManager
             if (zahl.Length > 0)
                 rechts -= Design.Plakette(g, zahl, Design.Schrift(8f), rechts, r.Y + (r.Height - 18) / 2, sel ? Design.Akzent : Design.GrauHell, sel ? Color.White : Design.Leise, true) + 6;
             var tr = new Rectangle(r.X + 10, r.Y, rechts - r.X - 10, r.Height);
-            TextRenderer.DrawText(g, (fest ? (eintrag.StartsWith(ALLE) ? "▦  " : "✦  ") : "") + name, font, tr, sel ? Design.Akzent : Design.Text,
+            TextRenderer.DrawText(g, (fest ? (eintrag.StartsWith(ALLE) ? "▦  " : eintrag.StartsWith(FAV) ? "★  " : "✦  ") : "") + name, font, tr, sel ? Design.Akzent : Design.Text,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-            if (eintrag.StartsWith(NEU)) using (var pen = new Pen(Design.Rand)) g.DrawLine(pen, r.X + 8, e.Bounds.Bottom - 1, r.Right - 8, e.Bounds.Bottom - 1);
+            if (eintrag.StartsWith(FAV)) using (var pen = new Pen(Design.Rand)) g.DrawLine(pen, r.X + 8, e.Bounds.Bottom - 1, r.Right - 8, e.Bounds.Bottom - 1);
         }
 
         void KarteZeichnen(object sender, DrawListViewItemEventArgs a)
@@ -648,8 +766,9 @@ namespace DruckManager
             int bi = BildFuer(e);
             int bx = karte.X + (karte.Width - 128) / 2, by = karte.Y + 10;
             if (bi >= 0 && bi < vorschauen.Count) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(vorschauen[bi], bx, by, 128, 128); }
-            // Dateityp oben links
+            // Dateityp oben links, Favorit oben rechts
             Design.Plakette(g, e.Endung, Design.Fett(7f), karte.X + 8, karte.Y + 8, Design.GrauHell, Design.Leise, false);
+            if (e.Favorit) TextRenderer.DrawText(g, "★", Design.Fett(13f), new Rectangle(karte.Right - 28, karte.Y + 4, 24, 24), Color.FromArgb(234, 179, 8), TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
             var nameR = new Rectangle(karte.X + 8, by + 132, karte.Width - 16, 34);
             TextRenderer.DrawText(g, Path.GetFileNameWithoutExtension(e.Name), Design.Schrift(8.75f), nameR, Design.Text,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
@@ -708,13 +827,15 @@ namespace DruckManager
                 int n; zaehl.TryGetValue(p, out n);
                 eintraege.Add(n > 1 ? p + "  (" + n + ")" : p);
             }
-            string sig = neu + "|" + string.Join("\n", eintraege);
+            int fav; lock (bib.Sperre) fav = bib.Eintraege.Count(e => e.Favorit);
+            string sig = neu + "|" + fav + "|" + string.Join("\n", eintraege);
             if (sig == letzteProjektSignatur) { FuelleListe(); return; }
             letzteProjektSignatur = sig;
             projektListe.BeginUpdate();
             projektListe.Items.Clear();
             projektListe.Items.Add(ALLE);
             projektListe.Items.Add(NEU + " (" + neu + ")");
+            projektListe.Items.Add(FAV + " (" + fav + ")");
             foreach (string x in eintraege) projektListe.Items.Add(x);
             projektListe.EndUpdate();
             int idx = alt == null ? 0 : projektListe.Items.IndexOf(alt);
@@ -740,9 +861,10 @@ namespace DruckManager
             {
                 // Suche gilt immer fuer die ganze Sammlung, egal welches Projekt links gewaehlt ist; mehrere Woerter = alle muessen vorkommen
                 string[] woerter = q.Replace('+', ' ').Replace('_', ' ').Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                l = l.Where(e => { string t = (e.Datei + " " + (e.Projekt ?? "")).ToLowerInvariant().Replace('+', ' ').Replace('_', ' '); return woerter.All(w => t.Contains(w)); }).ToList();
+                l = l.Where(e => { string t = (e.Datei + " " + (e.Projekt ?? "") + " " + (e.Schlagworte ?? "")).ToLowerInvariant().Replace('+', ' ').Replace('_', ' '); return woerter.All(w => t.Contains(w)); }).ToList();
             }
             else if (sel != null && sel.StartsWith(NEU)) l = l.Where(e => (DateTime.Now - e.Hinzu).TotalDays <= 7).ToList();
+            else if (sel != null && sel.StartsWith(FAV)) l = l.Where(e => e.Favorit).ToList();
             else if (sel != null && sel != ALLE) { string p = ProjektVon(sel); l = l.Where(e => string.Equals(e.Projekt ?? "", p, StringComparison.OrdinalIgnoreCase)).ToList(); }
             switch (sortierung.SelectedIndex)
             {
@@ -869,7 +991,7 @@ namespace DruckManager
             gezeigtAnalysiert = e != null && e.Analysiert;
             detailSignatur = e == null ? "" : e.Quelle + "|" + e.Gramm + "|" + e.Sekunden + "|" + e.Virtuell;
             bool da = e != null;
-            foreach (Control c in new Control[] { cbProfil, chkStuetzen, bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben, bGedruckt, bWarte }) c.Enabled = da;
+            foreach (Control c in new Control[] { cbProfil, chkStuetzen, bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben, bGedruckt, bWarte, bAngebot }) c.Enabled = da;
             if (grossBild.Image != null) { var alt = grossBild.Image; grossBild.Image = null; alt.Dispose(); }
             lReicht.Text = "";
             if (!da)
@@ -895,7 +1017,7 @@ namespace DruckManager
                 double summe = druckbarImProjekt.Sum(x => Preis.Rechne(x.Gramm, x.Sekunden, bib.Einst).Verkauf);
                 projektPreis = "\nAlle " + druckbarImProjekt.Count + " Teile zusammen: " + (druckbarImProjekt.Any(x => x.Quelle == 2) ? "≈ " : "") + Fmt.Eur(summe);
             }
-            lProjekt.Text = "Projekt: " + e.Projekt + (n > 1 ? "  (" + n + " Dateien)" : "");
+            lProjekt.Text = (e.Favorit ? "★ " : "") + "Projekt: " + e.Projekt + (n > 1 ? "  (" + n + " Dateien)" : "") + (string.IsNullOrWhiteSpace(e.Schlagworte) ? "" : "  ·  🏷 " + e.Schlagworte);
             lProjektPreis.Text = projektPreis.TrimStart('\n');
             string groesse = e.GX > 0 ? string.Format("{0:0} × {1:0} × {2:0} mm", e.GX, e.GY, e.GZ) : "–";
             if (!e.Analysiert)

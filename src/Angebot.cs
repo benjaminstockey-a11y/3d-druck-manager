@@ -1,0 +1,342 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows.Forms;
+
+namespace DruckManager
+{
+    // ------------------------------------------------------------------ sehr einfacher PDF-Schreiber (A4, Helvetica, JPEG-Bilder)
+    public class PdfSchreiber
+    {
+        public const float B = 595.28f, H = 841.89f;
+        readonly List<StringBuilder> seiten = new List<StringBuilder>();
+        readonly List<byte[]> bilder = new List<byte[]>();
+        readonly List<Size> bildGroessen = new List<Size>();
+        StringBuilder s;
+        static readonly Encoding Win = Encoding.GetEncoding(1252);
+        static readonly Graphics messG = Graphics.FromImage(new Bitmap(1, 1));
+        static readonly CultureInfo IV = CultureInfo.InvariantCulture;
+
+        public PdfSchreiber() { NeueSeite(); }
+        public void NeueSeite() { s = new StringBuilder(); seiten.Add(s); }
+
+        static string Z(float v) { return v.ToString("0.##", IV); }
+        static string Farbe(Color c) { return Z(c.R / 255f) + " " + Z(c.G / 255f) + " " + Z(c.B / 255f); }
+
+        static string Esc(string t)
+        {
+            var sb = new StringBuilder();
+            foreach (char ch in t ?? "")
+            {
+                if (ch == '(' || ch == ')' || ch == '\\') sb.Append('\\').Append(ch);
+                else if (ch == '\r' || ch == '\n') sb.Append(' ');
+                else sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
+        // Breite in Punkt (Arial = Helvetica-Masse)
+        public static float Breite(string t, float groesse, bool fett)
+        {
+            if (string.IsNullOrEmpty(t)) return 0;
+            messG.PageUnit = GraphicsUnit.Point;
+            using (var f = new Font("Arial", groesse, fett ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Point))
+                return messG.MeasureString(t, f, PointF.Empty, StringFormat.GenericTypographic).Width;
+        }
+
+        // y = Grundlinie von oben gemessen
+        public void Text(float x, float yOben, string t, float groesse, bool fett, Color c, int ausrichtung = 0)
+        {
+            if (string.IsNullOrEmpty(t)) return;
+            if (ausrichtung != 0) { float w = Breite(t, groesse, fett); x -= ausrichtung == 1 ? w : w / 2; }
+            s.Append("BT /" + (fett ? "F2" : "F1") + " " + Z(groesse) + " Tf " + Farbe(c) + " rg " + Z(x) + " " + Z(H - yOben) + " Td <");
+            foreach (byte b in Win.GetBytes(t.Replace('\r', ' ').Replace('\n', ' '))) s.Append(b.ToString("X2"));
+            s.Append("> Tj ET\n");
+        }
+
+        // Text mit Umbruch auf max. Breite; gibt die Hoehe zurueck
+        public float Absatz(float x, float yOben, float breite, string t, float groesse, bool fett, Color c, float zeile = 0)
+        {
+            if (zeile <= 0) zeile = groesse * 1.35f;
+            float y = yOben;
+            foreach (var absatz in (t ?? "").Replace("\r", "").Split('\n'))
+            {
+                string akt = "";
+                foreach (var wort in absatz.Split(' '))
+                {
+                    string versuch = akt.Length == 0 ? wort : akt + " " + wort;
+                    if (Breite(versuch, groesse, fett) > breite && akt.Length > 0) { Text(x, y, akt, groesse, fett, c); y += zeile; akt = wort; }
+                    else akt = versuch;
+                }
+                Text(x, y, akt, groesse, fett, c); y += zeile;
+            }
+            return y - yOben;
+        }
+
+        public void Rechteck(float x, float yOben, float w, float h, Color fuell)
+        {
+            s.Append(Farbe(fuell) + " rg " + Z(x) + " " + Z(H - yOben - h) + " " + Z(w) + " " + Z(h) + " re f\n");
+        }
+
+        public void Linie(float x1, float yOben1, float x2, float yOben2, Color c, float dicke = 0.6f)
+        {
+            s.Append(Farbe(c) + " RG " + Z(dicke) + " w " + Z(x1) + " " + Z(H - yOben1) + " m " + Z(x2) + " " + Z(H - yOben2) + " l S\n");
+        }
+
+        // Bild (wird als JPEG auf weissem Grund eingebettet), passt in w×h und wird zentriert
+        public void Bild(Image img, float x, float yOben, float w, float h)
+        {
+            if (img == null) return;
+            float f = Math.Min(w / img.Width, h / img.Height);
+            float dw = img.Width * f, dh = img.Height * f;
+            float dx = x + (w - dw) / 2, dy = yOben + (h - dh) / 2;
+            int px = Math.Min(img.Width, 900), py = (int)Math.Round((double)img.Height * px / img.Width);
+            using (var bmp = new Bitmap(px, Math.Max(1, py)))
+            {
+                using (var g = Graphics.FromImage(bmp)) { g.Clear(Color.White); g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(img, 0, 0, px, py); }
+                using (var ms = new MemoryStream())
+                {
+                    var enc = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+                    var ep = new EncoderParameters(1); ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 88L);
+                    bmp.Save(ms, enc, ep);
+                    bilder.Add(ms.ToArray()); bildGroessen.Add(bmp.Size);
+                }
+            }
+            s.Append("q " + Z(dw) + " 0 0 " + Z(dh) + " " + Z(dx) + " " + Z(H - dy - dh) + " cm /Im" + (bilder.Count - 1) + " Do Q\n");
+        }
+
+        public void Speichern(string pfad)
+        {
+            var objekte = new List<byte[]>();
+            Func<string, int> neu = txt => { objekte.Add(Win.GetBytes(txt)); return objekte.Count; };
+            // 1 Katalog, 2 Seiten, 3/4 Schriften, danach Bilder, danach je Seite Inhalt + Seite
+            int nKat = 1, nSeiten = 2;
+            objekte.Add(null); objekte.Add(null);
+            int f1 = neu("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+            int f2 = neu("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+            var bildNr = new List<int>();
+            for (int i = 0; i < bilder.Count; i++)
+            {
+                var kopf = Win.GetBytes("<< /Type /XObject /Subtype /Image /Width " + bildGroessen[i].Width + " /Height " + bildGroessen[i].Height +
+                    " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + bilder[i].Length + " >>\nstream\n");
+                var fuss = Win.GetBytes("\nendstream");
+                objekte.Add(kopf.Concat(bilder[i]).Concat(fuss).ToArray()); bildNr.Add(objekte.Count);
+            }
+            string xo = bilder.Count == 0 ? "" : "/XObject << " + string.Join(" ", bildNr.Select((n, i) => "/Im" + i + " " + n + " 0 R")) + " >> ";
+            var seitenNr = new List<int>();
+            foreach (var sb in seiten)
+            {
+                var inhalt = Win.GetBytes(sb.ToString());
+                objekte.Add(Win.GetBytes("<< /Length " + inhalt.Length + " >>\nstream\n").Concat(inhalt).Concat(Win.GetBytes("\nendstream")).ToArray());
+                int c = objekte.Count;
+                seitenNr.Add(neu("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + Z(B) + " " + Z(H) + "] /Contents " + c + " 0 R /Resources << /Font << /F1 " + f1 + " 0 R /F2 " + f2 + " 0 R >> " + xo + ">> >>"));
+            }
+            objekte[nKat - 1] = Win.GetBytes("<< /Type /Catalog /Pages 2 0 R >>");
+            objekte[nSeiten - 1] = Win.GetBytes("<< /Type /Pages /Count " + seitenNr.Count + " /Kids [" + string.Join(" ", seitenNr.Select(n => n + " 0 R")) + "] >>");
+
+            using (var fs = new FileStream(pfad, FileMode.Create))
+            {
+                Action<byte[]> w = b => fs.Write(b, 0, b.Length);
+                w(Win.GetBytes("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n"));
+                var pos = new List<long>();
+                for (int i = 0; i < objekte.Count; i++)
+                {
+                    pos.Add(fs.Position);
+                    w(Win.GetBytes((i + 1) + " 0 obj\n")); w(objekte[i]); w(Win.GetBytes("\nendobj\n"));
+                }
+                long xref = fs.Position;
+                var sb = new StringBuilder("xref\n0 " + (objekte.Count + 1) + "\n0000000000 65535 f \n");
+                foreach (long p in pos) sb.Append(p.ToString("0000000000") + " 00000 n \n");
+                sb.Append("trailer\n<< /Size " + (objekte.Count + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+                w(Win.GetBytes(sb.ToString()));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Angebot erstellen
+    public static class Angebot
+    {
+        public class Posten { public Eintrag E; public string Text; public int Menge; public double Preis; }
+
+        public static void Dialog(IWin32Window owner, Bibliothek bib, List<KeyValuePair<Eintrag, int>> modelle)
+        {
+            var st = bib.Einst;
+            var posten = modelle.Where(x => x.Key != null).Select(x => new Posten
+            {
+                E = x.Key, Text = Path.GetFileNameWithoutExtension(x.Key.Name), Menge = Math.Max(1, x.Value),
+                Preis = x.Key.Quelle > 0 ? Preis.Rechne(x.Key.Gramm, x.Key.Sekunden, st).Verkauf : 0
+            }).ToList();
+            if (posten.Count == 0) return;
+            using (var d = new Form { Text = "Angebot erstellen", Width = 860, Height = 720, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(9.75f), BackColor = Design.Grund, MinimizeBox = false, ShowInTaskbar = false })
+            {
+                int y = 14;
+                Func<string, int, int, Label> lab = (t, x, yy) => { var l = new Label { Text = t, Left = x, Top = yy, AutoSize = true, ForeColor = Design.Leise, UseMnemonic = false }; d.Controls.Add(l); return l; };
+                lab("Absender (erscheint oben rechts und in der Fußzeile)", 16, y);
+                lab("Kunde / Empfänger", 440, y);
+                y += 20;
+                var tAbs = new TextBox { Left = 16, Top = y, Width = 400, Height = 86, Multiline = true, Text = string.IsNullOrWhiteSpace(st.AngebotAbsender) ? "Ben's 3D Studio" : st.AngebotAbsender };
+                var tKunde = new TextBox { Left = 440, Top = y, Width = 386, Height = 86, Multiline = true };
+                d.Controls.Add(tAbs); d.Controls.Add(tKunde);
+                y += 96;
+                int nr = Math.Max(1, st.AngebotNummer + 1);
+                lab("Angebots-Nr.", 16, y + 4);
+                var tNr = new TextBox { Left = 110, Top = y, Width = 130, Text = "A-" + DateTime.Now.Year + "-" + nr.ToString("000") };
+                lab("Gültig (Tage)", 270, y + 4);
+                var nTage = new NumericUpDown { Left = 360, Top = y, Width = 60, Minimum = 1, Maximum = 365, Value = 14 };
+                var cKlein = new CheckBox { Left = 440, Top = y + 2, Width = 390, Text = "Kleinunternehmer-Hinweis (§ 19 UStG, keine USt.)", Checked = st.AngebotKleinunternehmer };
+                d.Controls.Add(tNr); d.Controls.Add(nTage); d.Controls.Add(cKlein);
+                y += 36;
+
+                var g = new DataGridView
+                {
+                    Left = 16, Top = y, Width = 810, Height = 300, BackgroundColor = Design.Flaeche, BorderStyle = BorderStyle.FixedSingle, RowHeadersVisible = false,
+                    AllowUserToAddRows = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, EnableHeadersVisualStyles = false, ColumnHeadersHeight = 32,
+                    CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, GridColor = Design.Rand, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Bottom
+                };
+                g.RowTemplate.Height = 30;
+                g.ColumnHeadersDefaultCellStyle.BackColor = Design.Flaeche; g.ColumnHeadersDefaultCellStyle.ForeColor = Design.Leise; g.ColumnHeadersDefaultCellStyle.Font = Design.Fett(8.5f);
+                g.Columns.Add("text", "Beschreibung (änderbar)"); g.Columns.Add("menge", "Menge"); g.Columns.Add("preis", "Einzelpreis €"); g.Columns.Add("summe", "Gesamt");
+                g.Columns[0].FillWeight = 260; g.Columns[1].FillWeight = 50; g.Columns[2].FillWeight = 70; g.Columns[3].FillWeight = 70; g.Columns[3].ReadOnly = true;
+                foreach (int i in new[] { 1, 2, 3 }) g.Columns[i].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+                var de = new CultureInfo("de-DE");
+                foreach (var p in posten) g.Rows.Add(p.Text, p.Menge, p.Preis.ToString("0.00", de), Fmt.Eur(p.Preis * p.Menge));
+                var lSumme = new Label { Left = 16, Width = 810, Height = 24, TextAlign = ContentAlignment.MiddleRight, Font = Design.Fett(11f), ForeColor = Design.Text, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
+                Action rechnen = () =>
+                {
+                    double sum = 0;
+                    for (int i = 0; i < posten.Count; i++)
+                    {
+                        var r = g.Rows[i];
+                        posten[i].Text = Convert.ToString(r.Cells[0].Value);
+                        int m; posten[i].Menge = int.TryParse(Convert.ToString(r.Cells[1].Value), out m) && m > 0 ? m : 1;
+                        double pr = ShopLinks.PreisLesen(Convert.ToString(r.Cells[2].Value)); posten[i].Preis = pr;
+                        r.Cells[3].Value = Fmt.Eur(pr * posten[i].Menge);
+                        sum += pr * posten[i].Menge;
+                    }
+                    lSumme.Text = "Summe: " + Fmt.Eur(sum);
+                };
+                g.CellEndEdit += (s, a) => rechnen();
+                d.Controls.Add(g);
+                y += 306;
+                lSumme.Top = y; d.Controls.Add(lSumme);
+                y += 30;
+                lab("Text unter der Tabelle", 16, y);
+                y += 20;
+                var tFuss = new TextBox { Left = 16, Top = y, Width = 810, Height = 60, Multiline = true, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
+                    Text = string.IsNullOrWhiteSpace(st.AngebotFuss) ? "Vielen Dank für Ihre Anfrage! Alle Teile werden im FDM-3D-Druck gefertigt. Farbe und Material nach Absprache." : st.AngebotFuss };
+                d.Controls.Add(tFuss);
+                y += 70;
+                var ok = new Button { Text = "📄  PDF erstellen", Left = 560, Top = y, Width = 150, Height = 34, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
+                var ab = new Button { Text = "Abbrechen", Left = 716, Top = y, Width = 110, Height = 34, DialogResult = DialogResult.Cancel, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
+                Design.Knopf(ok, true); Design.Knopf(ab, false);
+                d.Controls.Add(ok); d.Controls.Add(ab); d.CancelButton = ab;
+                d.Height = y + 90;
+                rechnen();
+                ok.Click += (s, a) =>
+                {
+                    g.EndEdit(); rechnen();
+                    try
+                    {
+                        string ordner = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "3D-Druck-Manager Angebote");
+                        Directory.CreateDirectory(ordner);
+                        string kunde = (tKunde.Lines.FirstOrDefault(x => x.Trim().Length > 0) ?? "").Trim();
+                        string name = "Angebot " + tNr.Text.Trim() + (kunde.Length > 0 ? " " + kunde : "");
+                        foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
+                        string pfad = Path.Combine(ordner, name.Trim() + ".pdf");
+                        Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text);
+                        st.AngebotAbsender = tAbs.Text; st.AngebotFuss = tFuss.Text; st.AngebotKleinunternehmer = cKlein.Checked; st.AngebotNummer = nr;
+                        bib.SpeichereEinst();
+                        try { Process.Start(new ProcessStartInfo(pfad) { UseShellExecute = true }); } catch (Exception) { }
+                        d.DialogResult = DialogResult.OK;
+                    }
+                    catch (Exception ex) { MessageBox.Show(d, "Angebot konnte nicht erstellt werden: " + ex.Message, "Angebot"); }
+                };
+                d.ShowDialog(owner);
+            }
+        }
+
+        static void Erzeugen(string pfad, Bibliothek bib, List<Posten> posten, string absender, string kunde, string nr, int tage, bool klein, string fuss)
+        {
+            var pdf = new PdfSchreiber();
+            Color text = Color.FromArgb(15, 23, 42), leise = Color.FromArgb(100, 116, 139), akzent = Color.FromArgb(37, 99, 235), rand = Color.FromArgb(226, 232, 240);
+            float L = 50, R = PdfSchreiber.B - 50;
+            // Kopf: Logo links, Absender rechts
+            if (Logo.Bild != null) pdf.Bild(Logo.Bild, L, 36, 150, 99);
+            float ya = 50;
+            foreach (var z in (absender ?? "").Replace("\r", "").Split('\n').Where(x => x.Trim().Length > 0))
+            { pdf.Text(R, ya, z.Trim(), ya == 50 ? 11 : 9, ya == 50, ya == 50 ? text : leise, 1); ya += 14; }
+            pdf.Linie(L, 150, R, 150, rand, 1);
+            // Empfaenger
+            float y = 182;
+            pdf.Text(L, y - 14, "An", 8, false, leise);
+            foreach (var z in (kunde ?? "").Replace("\r", "").Split('\n').Where(x => x.Trim().Length > 0)) { pdf.Text(L, y, z.Trim(), 10.5f, false, text); y += 15; }
+            // Angebotsdaten rechts
+            var de = new CultureInfo("de-DE");
+            float yr = 182;
+            Action<string, string> zeile = (a, b) => { pdf.Text(R - 130, yr, a, 9, false, leise); pdf.Text(R, yr, b, 9, true, text, 1); yr += 15; };
+            zeile("Angebots-Nr.", nr);
+            zeile("Datum", DateTime.Now.ToString("dd.MM.yyyy"));
+            zeile("Gültig bis", DateTime.Now.AddDays(tage).ToString("dd.MM.yyyy"));
+            y = Math.Max(y, yr) + 30;
+            pdf.Text(L, y, "Angebot", 22, true, text); y += 30;
+            // Tabelle
+            float cPos = L, cBild = L + 28, cText = L + 78, cMenge = R - 170, cPreis = R - 85, cGes = R;
+            Action kopfzeile = () =>
+            {
+                pdf.Rechteck(L, y - 13, R - L, 22, Color.FromArgb(241, 245, 249));
+                pdf.Text(cPos + 4, y + 2, "POS", 7.5f, true, leise); pdf.Text(cText, y + 2, "BESCHREIBUNG", 7.5f, true, leise);
+                pdf.Text(cMenge, y + 2, "MENGE", 7.5f, true, leise, 1); pdf.Text(cPreis, y + 2, "EINZELPREIS", 7.5f, true, leise, 1); pdf.Text(cGes - 4, y + 2, "GESAMT", 7.5f, true, leise, 1);
+                y += 22;
+            };
+            kopfzeile();
+            double summe = 0; int pos = 0;
+            foreach (var p in posten)
+            {
+                if (y > PdfSchreiber.H - 170) { Fusszeile(pdf, absender, leise, rand); pdf.NeueSeite(); y = 60; kopfzeile(); }
+                pos++;
+                float hoehe = 44;
+                pdf.Text(cPos + 6, y + 18, pos.ToString(), 9.5f, false, leise);
+                try
+                {
+                    string bild = p.E != null ? bib.Bild(p.E) : null;
+                    if (bild != null && File.Exists(bild)) using (var fs = new FileStream(bild, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) using (var img = Image.FromStream(fs)) pdf.Bild(img, cBild, y, 40, 40);
+                }
+                catch (Exception) { }
+                pdf.Absatz(cText, y + 14, cMenge - cText - 60, p.Text, 10, true, text);
+                if (p.E != null && p.E.Quelle > 0)
+                    pdf.Text(cText, y + 30, "ca. " + Fmt.Gramm(p.E.Gramm) + " Filament · Druckzeit " + Fmt.Zeit(p.E.Sekunden) + (p.E.GX > 0 ? string.Format(" · {0:0}×{1:0}×{2:0} mm", p.E.GX, p.E.GY, p.E.GZ) : ""), 8, false, leise);
+                pdf.Text(cMenge, y + 18, p.Menge.ToString(), 10, false, text, 1);
+                pdf.Text(cPreis, y + 18, Fmt.Eur(p.Preis), 10, false, text, 1);
+                pdf.Text(cGes - 4, y + 18, Fmt.Eur(p.Preis * p.Menge), 10, true, text, 1);
+                summe += p.Preis * p.Menge;
+                y += hoehe;
+                pdf.Linie(L, y - 2, R, y - 2, rand);
+            }
+            y += 14;
+            pdf.Rechteck(R - 200, y - 14, 200, 28, Color.FromArgb(239, 246, 255));
+            pdf.Text(R - 190, y + 4, "Gesamtsumme", 11, true, text);
+            pdf.Text(R - 8, y + 4, Fmt.Eur(summe), 13, true, akzent, 1);
+            y += 34;
+            if (klein) { pdf.Text(R, y, "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.", 8.5f, false, leise, 1); y += 18; }
+            y += 14;
+            if (!string.IsNullOrWhiteSpace(fuss)) pdf.Absatz(L, y, R - L, fuss, 9.5f, false, text);
+            Fusszeile(pdf, absender, leise, rand);
+            pdf.Speichern(pfad);
+        }
+
+        static void Fusszeile(PdfSchreiber pdf, string absender, Color leise, Color rand)
+        {
+            float y = PdfSchreiber.H - 40;
+            pdf.Linie(50, y - 14, PdfSchreiber.B - 50, y - 14, rand);
+            string z = string.Join("  ·  ", (absender ?? "").Replace("\r", "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0));
+            pdf.Text(PdfSchreiber.B / 2, y, z, 7.5f, false, leise, 2);
+        }
+    }
+}

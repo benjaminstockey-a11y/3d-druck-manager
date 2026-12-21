@@ -159,6 +159,12 @@ namespace DruckManager
                 }
                 lager.Speichern(); Aktualisieren();
             });
+            Knopf("📄  Angebot als PDF", false, (s, a) =>
+            {
+                var l2 = new List<KeyValuePair<Eintrag, int>>();
+                for (int i = 0; i < lager.Warteschlange.Count; i++) { var e = EintragAn(i); if (e != null) l2.Add(new KeyValuePair<Eintrag, int>(e, lager.Warteschlange[i].Stueck)); }
+                if (l2.Count > 0) Angebot.Dialog(FindForm(), bib, l2);
+            });
             Knopf("Entfernen", false, (s, a) =>
             {
                 foreach (int i in Ausgewaehlt().OrderByDescending(x => x)) lager.Warteschlange.RemoveAt(i);
