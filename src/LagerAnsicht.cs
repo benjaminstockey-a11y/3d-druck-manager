@@ -36,7 +36,7 @@ namespace DruckManager
                 Dock = DockStyle.Fill, BackgroundColor = Design.Flaeche, BorderStyle = BorderStyle.None, AllowUserToAddRows = false, AllowUserToResizeRows = false,
                 RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, AutoGenerateColumns = true,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
-                ColumnHeadersHeight = 40, EnableHeadersVisualStyles = false, CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, GridColor = Design.Rand,
+                ColumnHeadersHeight = 46, EnableHeadersVisualStyles = false, CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, GridColor = Design.Rand,
                 Font = Design.Schrift(9.5f), EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2
             };
             tabelle.RowTemplate.Height = 34;
@@ -103,7 +103,7 @@ namespace DruckManager
             };
             tabelle.DataError += (s, a) => { a.ThrowException = false; MessageBox.Show(this, "Bitte eine gültige Zahl eingeben.", "3D-Druck-Manager"); };
 
-            var rahmen = new Panel { Dock = DockStyle.Fill, BackColor = Design.Rand, Padding = new Padding(1) };
+            var rahmen = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 10, 14) };
             rahmen.Controls.Add(tabelle);
             Controls.Add(rahmen); Controls.Add(knoepfe); Controls.Add(kopf);
         }
@@ -127,6 +127,7 @@ namespace DruckManager
                 if (c.DataPropertyName == "Notiz" || c.DataPropertyName == "Link") c.FillWeight = 120;
                 if (c.DataPropertyName == "Link") { c.ReadOnly = true; c.HeaderText = "Shops"; c.FillWeight = 170; c.ToolTipText = "Klicken = Shop öffnen · F2 = Shops und Preise bearbeiten · ★ = günstigster"; }
                 if (c.DataPropertyName == "Notiz") c.FillWeight = 90;
+                if (c.DataPropertyName == "Gewogen" || c.DataPropertyName == "Leerspule") c.FillWeight = 72;
                 if (c.DataPropertyName == "Gewogen") { c.DefaultCellStyle.BackColor = Design.AkzentHell; c.ToolTipText = "Angebrochene Rolle wiegen und das Gewicht MIT Spule eintragen – der Rest wird automatisch berechnet (Gewogen − Leere Rolle)."; }
                 if (c.DataPropertyName == "Leerspule") c.ToolTipText = "Gewicht der leeren Spule in Gramm (einmal eine leere Rolle wiegen).";
                 if (c.DataPropertyName == "Angebrochen") c.ToolTipText = "Filament auf der angebrochenen Rolle (ohne Spule).";

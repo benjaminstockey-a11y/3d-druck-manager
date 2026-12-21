@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -20,7 +20,7 @@ namespace DruckManager
         static readonly Color Hell = Design.Grund;
         static readonly Color Gruen = Design.Gruen;
         static readonly Color Orange = Design.Orange;
-        ToolStripStatusLabel preisStatus;
+        ToolStripLabel preisStatus; ToolStripButton bMax;
         Lager lager; FilamentAnsicht filamentAnsicht; TeileAnsicht teileAnsicht; Control modellAnsicht;
         ToolStripButton navModelle, navFilament, navTeile; ToolStripLabel sortLabel; Button bGedruckt;
 
@@ -73,7 +73,10 @@ namespace DruckManager
             uiTimer.Tick += (s, a) =>
             {
                 string st = statusText;
-                if (st != null && st != statusLabel.Text) statusLabel.Text = st;
+                if (st != null) { statusText = null; if (st != statusLabel.Text) statusLabel.Text = st; }
+                // Meldungen oben rechts nach 15 s ausblenden
+                if (statusLabel.Text != gesehenText) { gesehenText = statusLabel.Text; gesehenZeit = DateTime.Now; statusLabel.ToolTipText = gesehenText; }
+                else if (gesehenText.Length > 0 && (DateTime.Now - gesehenZeit).TotalSeconds > 15) { statusLabel.Text = ""; gesehenText = ""; }
                 PreisStatusZeigen();
                 if (geaendert)
                 {
@@ -95,6 +98,8 @@ namespace DruckManager
             updTimer.Start();
         }
 
+        string gesehenText = ""; DateTime gesehenZeit;
+
         void BeginInvokeSicher(Action a)
         {
             try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch (Exception) { }
@@ -111,6 +116,7 @@ namespace DruckManager
         {
             // Kopfleiste
             leiste = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, BackColor = Design.Kopf, ForeColor = Design.KopfText, Padding = new Padding(14, 10, 14, 10), Renderer = new KopfRenderer(), AutoSize = true, Font = Design.Schrift(9.5f) };
+            var burger = new ToolStripDropDownButton("☰") { ShowDropDownArrow = false, Font = Design.Schrift(14f), ForeColor = Design.KopfText, Padding = new Padding(8, 0, 8, 2), Margin = new Padding(0, 0, 8, 0), ToolTipText = "Menü" };
             var logo = new ToolStripLabel("◆") { Font = Design.Fett(14f), ForeColor = Design.Akzent, Margin = new Padding(0, 0, 6, 0) };
             var titel = new ToolStripLabel("3D-Druck-Manager") { Font = Design.Fett(13f), ForeColor = Color.White, Margin = new Padding(0, 0, 22, 0) };
             navModelle = Knopf("Modelle", (s, a) => Ansicht(0));
@@ -125,21 +131,36 @@ namespace DruckManager
             sortierung.Items.AddRange(new object[] { "Neueste zuerst", "Name", "Verkaufspreis", "Druckzeit", "Gewicht" });
             sortierung.SelectedIndex = 0;
             sortierung.SelectedIndexChanged += (s, a) => FuelleListe();
-            var bDownloads = Knopf("⟳  Downloads prüfen", (s, a) => { int n = bib.DownloadsJetztPruefen(); statusLabel.Text = n == 0 ? "Keine neuen 3D-Dateien in Downloads" : n + " Datei(en) werden übernommen …"; });
-            var bSammlung = Knopf("📁  Sammlung", (s, a) => Process.Start("explorer.exe", "\"" + bib.Einst.Bibliothek + "\""));
-            var bEinst = Knopf("⚙  Einstellungen", (s, a) => EinstellungenZeigen());
+            // Burger-Menue: alles, was nicht staendig gebraucht wird
+            var dd = (ToolStripDropDownMenu)burger.DropDown;
+            dd.ShowImageMargin = false; dd.BackColor = Design.Kopf; dd.Renderer = new KopfRenderer(); dd.Padding = new Padding(4, 6, 4, 6);
+            Action<string, EventHandler> menue = (t, h) => { var mi = new ToolStripMenuItem(t, null, h) { ForeColor = Design.KopfText, Font = Design.Schrift(10f), Padding = new Padding(6, 6, 24, 6) }; burger.DropDownItems.Add(mi); };
+            menue("▦   Modelle", (s, a) => Ansicht(0));
+            menue("◐   Filament", (s, a) => Ansicht(1));
+            menue("⚙   Ersatzteile && Zubehör", (s, a) => Ansicht(2));
+            burger.DropDownItems.Add(new ToolStripSeparator());
+            menue("⟳   Downloads prüfen", (s, a) => { int n = bib.DownloadsJetztPruefen(); statusLabel.Text = n == 0 ? "Keine neuen 3D-Dateien in Downloads" : n + " Datei(en) werden übernommen …"; });
+            menue("📁   Sammlung im Explorer öffnen", (s, a) => Process.Start("explorer.exe", "\"" + bib.Einst.Bibliothek + "\""));
+            menue("⚙   Einstellungen", (s, a) => EinstellungenZeigen());
+            menue("⬆   Nach Updates suchen", (s, a) => UpdateSuchen(true));
+            burger.DropDownItems.Add(new ToolStripSeparator());
+            menue("✕   Programm beenden", (s, a) => { wirklichBeenden = true; Close(); });
+
             bUpdate = Knopf("⬆  Update installieren", (s, a) => UpdateInstallieren());
             bUpdate.Tag = "akzent"; bUpdate.ForeColor = Color.White; bUpdate.Font = Design.Fett(9.5f); bUpdate.Visible = false;
-            foreach (ToolStripItem k in new ToolStripItem[] { bDownloads, bSammlung, bEinst, bUpdate }) k.Alignment = ToolStripItemAlignment.Right;
+            // Fensterknoepfe (die Windows-Titelleiste ist ausgeblendet)
+            var bMin = FensterKnopf("—", (s, a) => WindowState = FormWindowState.Minimized, "fenster");
+            bMax = FensterKnopf("☐", (s, a) => MaxUmschalten(), "fenster");
+            var bZu = FensterKnopf("✕", (s, a) => Close(), "schliessen");
+            // Meldungen und Preis-Status jetzt oben rechts statt in einer Leiste unten
+            statusLabel = new ToolStripLabel("") { ForeColor = Design.KopfLeise, Font = Design.Schrift(8.75f), AutoSize = false, Width = 330, TextAlign = ContentAlignment.MiddleRight, Margin = new Padding(0, 0, 10, 0) };
+            preisStatus = new ToolStripLabel("") { ForeColor = Design.KopfLeise, Font = Design.Schrift(8.75f), Margin = new Padding(0, 0, 14, 0) };
+            foreach (ToolStripItem k in new ToolStripItem[] { bZu, bMax, bMin, bUpdate, preisStatus, statusLabel }) k.Alignment = ToolStripItemAlignment.Right;
             sortLabel = new ToolStripLabel("Sortieren") { ForeColor = Design.KopfLeise, Margin = new Padding(4, 0, 6, 0) };
-            leiste.Items.AddRange(new ToolStripItem[] { logo, titel, navModelle, navFilament, navTeile, suche, sortLabel, sortierung,
-                bEinst, bSammlung, bDownloads, bUpdate });
-
-            // Statusleiste unten
-            var fuss = new StatusStrip { Renderer = new FussRenderer(), SizingGrip = false, Font = Design.Schrift(9f), Padding = new Padding(12, 3, 12, 3) };
-            statusLabel = new ToolStripStatusLabel("") { Spring = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Design.Leise };
-            preisStatus = new ToolStripStatusLabel("") { ForeColor = Design.Leise };
-            fuss.Items.AddRange(new ToolStripItem[] { statusLabel, preisStatus });
+            leiste.Items.AddRange(new ToolStripItem[] { burger, logo, titel, navModelle, navFilament, navTeile, suche, sortLabel, sortierung,
+                bZu, bMax, bMin, bUpdate, preisStatus, statusLabel });
+            leiste.Padding = new Padding(10, 6, 0, 6);
+            FensterZiehen(leiste);
 
             // links: Projekte
             projektListe = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, Font = Design.Schrift(9.75f), DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 32, BackColor = Design.Flaeche };
@@ -149,16 +170,18 @@ namespace DruckManager
             pm.Items.Add("Projekt umbenennen …", null, (s, a) => ProjektUmbenennen());
             pm.Items.Add("Ganzes Projekt mit Profil im Slicer öffnen", null, (s, a) => ProjektMitProfil(null));
             projektListe.ContextMenuStrip = pm;
-            var linksTitel = new Label { Text = "PROJEKTE", Dock = DockStyle.Top, Height = 40, Font = Design.Fett(8.5f), ForeColor = Design.Leise, Padding = new Padding(14, 16, 0, 0), BackColor = Design.Flaeche };
-            var links = new Panel { Dock = DockStyle.Fill, BackColor = Design.Flaeche, Padding = new Padding(6, 0, 6, 6) };
-            links.Controls.Add(projektListe); links.Controls.Add(linksTitel);
+            var linksTitel = new Label { Text = "PROJEKTE", Dock = DockStyle.Top, Height = 34, Font = Design.Fett(8.5f), ForeColor = Design.Leise, Padding = new Padding(10, 10, 0, 0), BackColor = Design.Flaeche };
+            var linksKarte = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(6, 6, 6, 10) };
+            linksKarte.Controls.Add(projektListe); linksKarte.Controls.Add(linksTitel);
+            var links = new Panel { Dock = DockStyle.Fill, BackColor = Design.Grund, Padding = new Padding(12, 12, 0, 12) };
+            links.Controls.Add(linksKarte);
 
             // Mitte: Dateien mit Vorschaubildern
             // die ImageList gibt nur die Kachelgroesse vor; die Vorschaubilder liegen in "vorschauen" und werden selbst gezeichnet
             bilder = new ImageList { ImageSize = new Size(156, 186), ColorDepth = ColorDepth.Depth32Bit };
             bilder.Images.Add(new Bitmap(156, 186));
             vorschauen.Add(LeerBild());
-            liste = new ListView { Dock = DockStyle.Fill, View = View.LargeIcon, LargeImageList = bilder, VirtualMode = true, BorderStyle = BorderStyle.None, BackColor = Design.Grund, MultiSelect = true, HideSelection = false, OwnerDraw = true };
+            liste = new KartenListe { Dock = DockStyle.Fill, View = View.LargeIcon, LargeImageList = bilder, VirtualMode = true, BorderStyle = BorderStyle.None, BackColor = Design.Grund, MultiSelect = true, HideSelection = false, OwnerDraw = true };
             liste.DrawItem += KarteZeichnen;
             liste.HandleCreated += (s, a) => Design.KachelAbstand(liste, 184, 226);
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(liste, true, null);
@@ -178,13 +201,19 @@ namespace DruckManager
             liste.ContextMenuStrip = lm;
 
             // rechts: Details
-            details = new Panel { Dock = DockStyle.Fill, BackColor = Design.Flaeche, Padding = new Padding(14), AutoScroll = true };
+            details = new Panel { Dock = DockStyle.Fill, BackColor = Design.Flaeche, Padding = new Padding(6), AutoScroll = true };
             BaueDetails();
+            var detailsKarte = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(4, 8, 4, 8) };
+            detailsKarte.Controls.Add(details);
+            var rechts = new Panel { Dock = DockStyle.Fill, BackColor = Design.Grund, Padding = new Padding(0, 12, 12, 12) };
+            rechts.Controls.Add(detailsKarte);
 
-            var splitRechts = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel2, SplitterWidth = 1, BackColor = Design.Rand };
-            splitRechts.Panel1.Controls.Add(liste);
-            splitRechts.Panel2.Controls.Add(details);
-            var splitLinks = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 1, BackColor = Design.Rand };
+            var splitRechts = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel2, SplitterWidth = 6, BackColor = Design.Grund };
+            var listeRahmen = new Panel { Dock = DockStyle.Fill, BackColor = Design.Grund, Padding = new Padding(6, 12, 0, 0) };
+            listeRahmen.Controls.Add(liste);
+            splitRechts.Panel1.Controls.Add(listeRahmen);
+            splitRechts.Panel2.Controls.Add(rechts);
+            var splitLinks = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 6, BackColor = Design.Grund };
             splitLinks.Panel1.Controls.Add(links);
             splitLinks.Panel2.Controls.Add(splitRechts);
             // Inhalt: Modelle, Filament, Ersatzteile – je nach Reiter
@@ -196,12 +225,11 @@ namespace DruckManager
             inhalt.Controls.Add(splitLinks); inhalt.Controls.Add(filamentAnsicht); inhalt.Controls.Add(teileAnsicht);
             Controls.Add(inhalt);
             Controls.Add(leiste);
-            Controls.Add(fuss);
             Ansicht(0);
             Load += (s, a) =>
             {
-                splitLinks.SplitterDistance = 270;
-                splitRechts.SplitterDistance = Math.Max(300, splitRechts.Width - 390);
+                splitLinks.SplitterDistance = 280;
+                splitRechts.SplitterDistance = Math.Max(300, splitRechts.Width - 410);
                 Aktualisieren();
             };
 
@@ -215,6 +243,76 @@ namespace DruckManager
             tray.ContextMenuStrip = tm;
             tray.DoubleClick += (s, a) => Zeigen();
             tray.BalloonTipClicked += (s, a) => { Zeigen(); if (letzteMeldung != null) Zeige(letzteMeldung); };
+        }
+
+        ToolStripButton FensterKnopf(string text, EventHandler h, string art)
+        {
+            var k = new ToolStripButton(text) { ForeColor = Design.KopfText, Tag = art, AutoSize = false, Width = 46, Height = 36, Margin = new Padding(0), Font = Design.Schrift(10.5f) };
+            k.Click += h; return k;
+        }
+
+        void MaxUmschalten()
+        {
+            WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+        }
+
+        // ------------------------------------------------------------ eigene Titelleiste
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ReleaseCapture();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct RECT { public int left, top, right, bottom; }
+
+        DateTime letzterKlick; Point letzterPunkt;
+        void FensterZiehen(ToolStrip t)
+        {
+            t.MouseMove += (s, e) =>
+            {
+                bool oben = WindowState == FormWindowState.Normal && e.Y < 5 && t.GetItemAt(e.Location) == null;
+                t.Cursor = oben ? Cursors.SizeNS : Cursors.Default;
+            };
+            t.MouseDown += (s, e) =>
+            {
+                if (e.Button != MouseButtons.Left || t.GetItemAt(e.Location) != null) return;
+                if (WindowState == FormWindowState.Normal && e.Y < 5)
+                { ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)12, IntPtr.Zero); return; }   // oben: Groesse aendern
+                var jetzt = DateTime.Now;
+                if ((jetzt - letzterKlick).TotalMilliseconds < SystemInformation.DoubleClickTime &&
+                    Math.Abs(e.X - letzterPunkt.X) < 6 && Math.Abs(e.Y - letzterPunkt.Y) < 6)
+                { letzterKlick = DateTime.MinValue; MaxUmschalten(); return; }
+                letzterKlick = jetzt; letzterPunkt = e.Location;
+                ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);   // wie Titelleiste: verschieben, an den Rand ziehen
+            };
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020);   // Rahmen neu berechnen
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (bMax != null) bMax.Text = WindowState == FormWindowState.Maximized ? "❐" : "☐";
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0083 && m.WParam != IntPtr.Zero)   // WM_NCCALCSIZE: Titelleiste weg, Rand zum Ziehen bleibt
+            {
+                var r = (RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(RECT));
+                int obenAlt = r.top;
+                base.WndProc(ref m);
+                r = (RECT)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(RECT));
+                r.top = obenAlt + (WindowState == FormWindowState.Maximized ? GetSystemMetrics(33) + GetSystemMetrics(92) : 0);
+                System.Runtime.InteropServices.Marshal.StructureToPtr(r, m.LParam, false);
+                m.Result = IntPtr.Zero;
+                return;
+            }
+            if (m.Msg == 0x0086) { m.LParam = (IntPtr)(-1); }   // WM_NCACTIVATE: Windows-Titel nicht neu malen
+            base.WndProc(ref m);
         }
 
         ToolStripButton Knopf(string text, EventHandler h)
@@ -238,7 +336,7 @@ namespace DruckManager
 
         void BaueDetails()
         {
-            grossBild = new PictureBox { Left = 14, Top = 6, Width = 340, Height = 190, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Design.GrauHell };
+            grossBild = new PictureBox { Left = 14, Top = 6, Width = 340, Height = 190, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Design.Flaeche };
             details.Controls.Add(grossBild);
             lName = Lab(202, 11.5f, FontStyle.Bold, Color.Black, 42);
             lProjekt = Lab(244, 9f, FontStyle.Regular, Color.DimGray, 20);
@@ -356,11 +454,13 @@ namespace DruckManager
             var g = a.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var b = a.Bounds;
-            using (var hg = new SolidBrush(Design.Grund)) g.FillRectangle(hg, b);
-            var karte = new Rectangle(b.X + 6, b.Y + 4, Math.Min(b.Width, 180) - 12, Math.Max(b.Height, 214) - 8);
+            var karte = new Rectangle(b.X + 6, b.Y + 4, Math.Min(b.Width, 180) - 12, Math.Max(b.Height, 214) - 10);
             bool sel = liste.SelectedIndices.Contains(i);
-            Design.FuelleRund(g, karte, 10, sel ? Design.AkzentHell : Design.Flaeche, sel ? Design.Akzent : Design.Rand);
-            if (sel) using (var p = new Pen(Design.Akzent, 2f)) using (var pfad = Design.Rund(karte, 10)) g.DrawPath(p, pfad);
+            // weicher Schatten, dann die runde Kachel
+            var schatten = karte; schatten.Offset(0, 2);
+            using (var sb = new SolidBrush(Color.FromArgb(18, 15, 23, 42))) using (var sp = Design.Rund(schatten, 16)) g.FillPath(sb, sp);
+            Design.FuelleRund(g, karte, 16, sel ? Design.AkzentHell : Design.Flaeche, sel ? (Color?)null : Design.Rand);
+            if (sel) using (var p = new Pen(Design.Akzent, 2f)) using (var pfad = Design.Rund(karte, 16)) g.DrawPath(p, pfad);
             int bi = BildFuer(e);
             int bx = karte.X + (karte.Width - 128) / 2, by = karte.Y + 10;
             if (bi >= 0 && bi < vorschauen.Count) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(vorschauen[bi], bx, by, 128, 128); }
@@ -388,11 +488,12 @@ namespace DruckManager
             string vs = bib.VirtuellStatus ?? "";
             int offen = bib.VirtuellOffen();
             string t;
-            if (bib.Einst.VirtuellAus) t = "Preise: Hintergrund-Slicer aus";
-            else if (offen > 0 && vs.Length > 0 && !vs.StartsWith("slict")) t = "Hintergrund-Slicer " + vs + " – " + offen + " Dateien offen";
-            else if (offen > 0) t = "⟳  Hintergrund-Slicer: noch " + offen + " Dateien";
-            else t = "✓  Alle Preise berechnet";
+            string lang;
+            if (bib.Einst.VirtuellAus) { t = "Preise: Slicer aus"; lang = "Hintergrund-Slicer ist in den Einstellungen ausgeschaltet"; }
+            else if (offen > 0) { t = "⟳  Preise: noch " + offen; lang = "Hintergrund-Slicer: " + (vs.Length > 0 ? vs + " – " : "") + "noch " + offen + " Dateien"; }
+            else { t = "✓  Preise aktuell"; lang = "Alle Preise sind berechnet"; }
             if (t != preisStatus.Text) preisStatus.Text = t;
+            if (lang != preisStatus.ToolTipText) preisStatus.ToolTipText = lang;
             if (offen != letzteOffen) { letzteOffen = offen; liste.Invalidate(); }
         }
 
