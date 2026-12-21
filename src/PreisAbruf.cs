@@ -165,49 +165,56 @@ namespace DruckManager
             return m;
         }
 
-        static readonly string[] ausschliessen = { "mix", "refill", "angebote", "set", "paket", "bundle" };
+        static readonly string[] ausschliessen = { "mix", "refill", "angebote", "set", "paket", "bundle", "weihnachtswunderland" };
+
+        // ganzer Filament-Katalog in EINER Anfrage (Einzelabfragen blockt der Shop mit "429 Too Many Requests")
+        static List<Produkt> katalog; static DateTime katalogZeit;
+        static List<Produkt> Katalog()
+        {
+            if (katalog != null && (DateTime.Now - katalogZeit).TotalMinutes < 30) return katalog;
+            string json;
+            try { json = Holen(ANY + "/collections/filament/products.json?limit=250"); }
+            catch (Exception) { json = Holen(ANY + "/products.json?limit=250"); }
+            var js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+            var d = js.DeserializeObject(json) as Dictionary<string, object>;
+            var l = new List<Produkt>();
+            foreach (var o in (d != null && d.ContainsKey("products") ? d["products"] as object[] : null) ?? new object[0])
+            {
+                var pd = o as Dictionary<string, object>; if (pd == null) continue;
+                var p = new Produkt { Handle = Convert.ToString(pd["handle"]), Titel = Convert.ToString(pd["title"]) };
+                foreach (var v in (pd.ContainsKey("variants") ? pd["variants"] as object[] : null) ?? new object[0])
+                {
+                    var vd = v as Dictionary<string, object>; if (vd == null) continue;
+                    double preis; double.TryParse(Convert.ToString(vd["price"], CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out preis);
+                    p.Varianten.Add(new Variante
+                    {
+                        Id = Convert.ToInt64(vd["id"]),
+                        Titel = Convert.ToString(vd["title"]),
+                        Preis = preis,
+                        Da = vd.ContainsKey("available") && vd["available"] is bool && (bool)vd["available"]
+                    });
+                }
+                l.Add(p);
+            }
+            if (l.Count == 0) throw new Exception("Anycubic-Katalog leer");
+            katalog = l; katalogZeit = DateTime.Now;
+            Log("Katalog geladen: " + l.Count + " Produkte");
+            return l;
+        }
 
         static Treffer AnycubicSuchen(Filament f, Dictionary<string, Produkt> cache)
         {
             string suche;
             string ziel = ZielTitel(f, out suche);
-            Produkt p;
-            if (!cache.TryGetValue(ziel, out p))
+            Produkt p = null; int besteWertung = -1;
+            foreach (var k in Katalog())
             {
-                p = null;
-                var js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-                var antwort = js.DeserializeObject(Holen(ANY + "/search/suggest.json?q=" + Uri.EscapeDataString(suche) + "&resources[type]=product&resources[limit]=10")) as Dictionary<string, object>;
-                var produkte = Pfad(antwort, "resources", "results", "products") as object[];
-                string bester = null; int besteWertung = -1;
-                foreach (var o in produkte ?? new object[0])
-                {
-                    var d = o as Dictionary<string, object>; if (d == null) continue;
-                    string titel = Norm(Convert.ToString(d["title"]));
-                    if (ausschliessen.Any(a => titel.Split(' ').Contains(a))) continue;
-                    int w = titel == ziel ? 100 : titel.StartsWith(ziel + " ") ? 60 : ziel.Split(' ').All(z => titel.Split(' ').Contains(z)) ? 40 : -1;
-                    if (w > besteWertung) { besteWertung = w; bester = Convert.ToString(d["handle"]); }
-                }
-                if (bester != null)
-                {
-                    var pd = js.DeserializeObject(Holen(ANY + "/products/" + bester + ".js")) as Dictionary<string, object>;
-                    if (pd != null)
-                    {
-                        p = new Produkt { Handle = bester, Titel = Convert.ToString(pd["title"]) };
-                        foreach (var v in (pd["variants"] as object[]) ?? new object[0])
-                        {
-                            var vd = v as Dictionary<string, object>; if (vd == null) continue;
-                            p.Varianten.Add(new Variante
-                            {
-                                Id = Convert.ToInt64(vd["id"]),
-                                Titel = Convert.ToString(vd["title"]),
-                                Preis = Convert.ToDouble(vd["price"], CultureInfo.InvariantCulture) / 100.0,
-                                Da = vd.ContainsKey("available") && vd["available"] is bool && (bool)vd["available"]
-                            });
-                        }
-                    }
-                }
-                cache[ziel] = p;
+                string titel = Norm(k.Titel);
+                if (ausschliessen.Any(a => titel.Split(' ').Contains(a))) continue;
+                int w = titel == ziel ? 100 : titel.StartsWith(ziel + " ") ? 60 : ziel.Split(' ').All(z => titel.Split(' ').Contains(z)) ? 40 : -1;
+                if (w > besteWertung) { besteWertung = w; p = k; }
             }
+            if (besteWertung < 0) p = null;
             if (p == null || p.Varianten.Count == 0) return null;
 
             // Variante: Farbe passend, Gewicht passend (1 kg)
