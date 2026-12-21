@@ -59,13 +59,28 @@ namespace DruckManager
                     a.CellStyle.ForeColor = warn ? Design.Orange : Design.Gruen;
                     a.CellStyle.Font = Design.Fett(9f);
                 }
-                if (tabelle.Columns[a.ColumnIndex].DataPropertyName == "Link" && a.Value is string && ((string)a.Value).Length > 0)
+                if (tabelle.Columns[a.ColumnIndex].DataPropertyName == "Link")
+                {
+                    // nur die Shop-Namen zeigen, die Adressen bleiben dahinter
+                    a.Value = ShopLinks.Anzeige(a.Value as string);
+                    a.FormattingApplied = true;
                     a.CellStyle.ForeColor = Design.Akzent;
+                }
             };
             tabelle.CellDoubleClick += (s, a) =>
             {
                 if (a.RowIndex < 0 || a.ColumnIndex < 0) return;
-                if (tabelle.Columns[a.ColumnIndex].DataPropertyName == "Link") ShopOeffnen();
+                if (tabelle.Columns[a.ColumnIndex].DataPropertyName == "Link" && ShopLinks.Lesen(LinkDerAuswahl()).Count == 0) ShopsBearbeiten();
+            };
+            tabelle.CellClick += (s, a) =>
+            {
+                if (a.RowIndex < 0 || a.ColumnIndex < 0) return;
+                if (tabelle.Columns[a.ColumnIndex].DataPropertyName == "Link" && LinkDerAuswahl() != null && ShopLinks.Lesen(LinkDerAuswahl()).Count > 0) ShopMenue(null);
+            };
+            tabelle.KeyDown += (s, a) =>
+            {
+                if (tabelle.CurrentCell == null || tabelle.Columns[tabelle.CurrentCell.ColumnIndex].DataPropertyName != "Link") return;
+                if (a.KeyCode == Keys.F2 || a.KeyCode == Keys.Enter) { a.Handled = true; ShopsBearbeiten(); }
             };
             tabelle.CellEndEdit += (s, a) => { lager.Speichern(); Aktualisieren(); };
             tabelle.DataError += (s, a) => { a.ThrowException = false; MessageBox.Show(this, "Bitte eine gültige Zahl eingeben.", "3D-Druck-Manager"); };
@@ -92,19 +107,49 @@ namespace DruckManager
                 if (c.ValueType == typeof(double) || c.ValueType == typeof(int)) { c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight; c.FillWeight = 55; }
                 if (c.DataPropertyName == "Preis") c.DefaultCellStyle.Format = "0.00";
                 if (c.DataPropertyName == "Notiz" || c.DataPropertyName == "Link") c.FillWeight = 120;
+                if (c.DataPropertyName == "Link") { c.ReadOnly = true; c.HeaderText = "Shops"; c.ToolTipText = "Klicken = Shop öffnen · F2 = Shops bearbeiten"; }
             }
         }
 
         protected abstract void Filtern();
         public abstract void Aktualisieren();
         protected abstract string LinkDerAuswahl();
+        protected abstract void LinkSetzen(string wert);
+        protected abstract string NameDerAuswahl();
 
-        protected void ShopOeffnen()
+        // Knopf "Shop öffnen": ein Shop = direkt öffnen, mehrere = Auswahl, keiner = bearbeiten
+        protected void ShopOeffnen(Control knopf)
         {
-            string url = (LinkDerAuswahl() ?? "").Trim();
-            if (!(url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
-            { MessageBox.Show(this, "Für diese Zeile ist kein Shop-Link (https://…) eingetragen.", "3D-Druck-Manager"); return; }
-            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "3D-Druck-Manager"); }
+            if (LinkDerAuswahl() == null) return;
+            var l = ShopLinks.Lesen(LinkDerAuswahl());
+            if (l.Count == 0) { ShopsBearbeiten(); return; }
+            if (l.Count == 1) { ShopLinks.Oeffnen(this, l[0]); return; }
+            ShopMenue(knopf);
+        }
+
+        protected void ShopMenue(Control knopf)
+        {
+            if (LinkDerAuswahl() == null) return;
+            var l = ShopLinks.Lesen(LinkDerAuswahl());
+            if (l.Count == 0) { ShopsBearbeiten(); return; }
+            var m = new ContextMenuStrip { Font = Design.Schrift(9.5f), ShowImageMargin = false };
+            foreach (var sh in l)
+            {
+                var x = sh;
+                m.Items.Add("🛒  " + x.Name.Replace("&", "&&") + " öffnen", null, (s, a) => ShopLinks.Oeffnen(this, x));
+            }
+            m.Items.Add(new ToolStripSeparator());
+            m.Items.Add("Shops bearbeiten …", null, (s, a) => ShopsBearbeiten());
+            m.Closed += (s, a) => BeginInvoke(new Action(m.Dispose));
+            if (knopf != null) m.Show(knopf, new Point(0, knopf.Height)); else m.Show(Cursor.Position);
+        }
+
+        protected void ShopsBearbeiten()
+        {
+            if (LinkDerAuswahl() == null) return;
+            string neu = ShopLinks.Bearbeiten(FindForm(), NameDerAuswahl() ?? "", LinkDerAuswahl());
+            if (neu == null) return;
+            LinkSetzen(neu);
         }
 
         protected T Auswahl<T>() where T : class
@@ -147,7 +192,7 @@ namespace DruckManager
                 f.Voll--; f.Angebrochen += f.Rollengewicht > 0 ? f.Rollengewicht : 1000; Neu(lager.Filamente, f);
             });
             Knopf("Rest leer", false, (s, a) => { var f = Auswahl<Filament>(); if (f != null) { f.Angebrochen = 0; Neu(lager.Filamente, f); } });
-            Knopf("🛒  Shop öffnen", false, (s, a) => ShopOeffnen());
+            { Button b = null; b = Knopf("🛒  Shop öffnen", false, (s, a) => ShopOeffnen(b)); }
             Knopf("Löschen", false, (s, a) =>
             {
                 var f = Auswahl<Filament>(); if (f == null) return;
@@ -214,7 +259,9 @@ namespace DruckManager
             tabelle.Invalidate();
         }
 
-        protected override string LinkDerAuswahl() { var f = Auswahl<Filament>(); return f == null ? null : f.Link; }
+        protected override string LinkDerAuswahl() { var f = Auswahl<Filament>(); return f == null ? null : (f.Link ?? ""); }
+        protected override string NameDerAuswahl() { var f = Auswahl<Filament>(); return f == null ? null : f.Name; }
+        protected override void LinkSetzen(string w) { var f = Auswahl<Filament>(); if (f != null) { f.Link = w; Neu(lager.Filamente, f); } }
     }
 
     // ------------------------------------------------------------------ Ersatzteile & Zubehoer
@@ -230,7 +277,7 @@ namespace DruckManager
             Knopf("＋  Neues Teil", true, (s, a) => { var t = new Teil(); string k = filter.SelectedIndex > 0 ? (string)filter.SelectedItem : "Zubehör"; t.Kategorie = k; lager.Teile.Add(t); lager.Speichern(); Markiere(t); });
             Knopf("＋1", false, (s, a) => { var t = Auswahl<Teil>(); if (t != null) { t.Anzahl++; Neu(lager.Teile, t); } });
             Knopf("−1  Verbraucht", false, (s, a) => { var t = Auswahl<Teil>(); if (t != null && t.Anzahl > 0) { t.Anzahl--; Neu(lager.Teile, t); } });
-            Knopf("🛒  Shop öffnen", false, (s, a) => ShopOeffnen());
+            { Button b = null; b = Knopf("🛒  Shop öffnen", false, (s, a) => ShopOeffnen(b)); }
             Knopf("Löschen", false, (s, a) =>
             {
                 var t = Auswahl<Teil>(); if (t == null) return;
@@ -302,6 +349,8 @@ namespace DruckManager
             tabelle.Invalidate();
         }
 
-        protected override string LinkDerAuswahl() { var t = Auswahl<Teil>(); return t == null ? null : t.Link; }
+        protected override string LinkDerAuswahl() { var t = Auswahl<Teil>(); return t == null ? null : (t.Link ?? ""); }
+        protected override string NameDerAuswahl() { var t = Auswahl<Teil>(); return t == null ? null : t.Name; }
+        protected override void LinkSetzen(string w) { var t = Auswahl<Teil>(); if (t != null) { t.Link = w; Neu(lager.Teile, t); } }
     }
 }
