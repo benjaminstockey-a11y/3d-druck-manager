@@ -100,8 +100,14 @@ namespace DruckManager
                 if (a.DesiredType == typeof(double) && (a.Value == null || Convert.ToString(a.Value).Trim().Length == 0))
                 { a.Value = 0.0; a.ParsingApplied = true; }
             };
+            tabelle.CellBeginEdit += (s, a) =>
+            {
+                var f0 = a.RowIndex >= 0 ? tabelle.Rows[a.RowIndex].DataBoundItem as Filament : null;
+                restVorher = f0 != null ? f0.Angebrochen : -1;
+            };
             tabelle.CellEndEdit += (s, a) =>
             {
+                Pruefen(a.RowIndex, a.ColumnIndex);
                 lager.Speichern(); Aktualisieren();
                 if (a.ColumnIndex >= 0 && a.RowIndex >= 0 && tabelle.Rows[a.RowIndex].DataBoundItem is Filament)
                 {
@@ -218,6 +224,28 @@ namespace DruckManager
             Linie(e); e.Handled = true;
         }
 
+        double restVorher = -1;
+
+        // Plausibilitaet nach dem Eintippen von Rest oder Gewogen
+        void Pruefen(int zeile, int spalte)
+        {
+            if (zeile < 0 || spalte < 0) return;
+            var f = tabelle.Rows[zeile].DataBoundItem as Filament; if (f == null) return;
+            string sp = tabelle.Columns[spalte].DataPropertyName;
+            if (sp != "Angebrochen" && sp != "Gewogen") return;
+            double inhalt = f.Rollengewicht > 0 ? f.Rollengewicht : 1000;
+            if (f.Angebrochen >= inhalt - 15)
+            {
+                // so viel Rest wie eine ganze Rolle: das ist eine volle Rolle
+                var r = MessageBox.Show(this, "Der Rest von „" + f.Name + "“ wäre " + Fmt.Gramm(f.Angebrochen) + " – das ist eine ganze Rolle (" + Fmt.Gramm(inhalt) + ").\n\n" +
+                    "Ja = als volle Rolle zählen (Volle +1, Rest 0)\nNein = trotzdem so als Rest übernehmen\nAbbrechen = Eingabe zurücknehmen",
+                    "Bitte prüfen", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+                if (r == DialogResult.Yes) { f.Voll++; f.Angebrochen = Math.Max(0, f.Angebrochen - inhalt); }
+                else if (r == DialogResult.Cancel && restVorher >= 0) f.Angebrochen = restVorher;
+                int i = lager.Filamente.IndexOf(f); if (i >= 0) lager.Filamente.ResetItem(i);
+            }
+        }
+
         static void Linie(DataGridViewCellPaintingEventArgs e)
         {
             using (var p = new Pen(Design.Rand)) e.Graphics.DrawLine(p, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
@@ -301,7 +329,19 @@ namespace DruckManager
             {
                 var f = Auswahl<Filament>(); if (f == null) return;
                 if (f.Voll <= 0) { MessageBox.Show(this, "Keine volle Rolle mehr vorhanden.", "3D-Druck-Manager"); return; }
-                f.Voll--; f.Angebrochen += f.Rollengewicht > 0 ? f.Rollengewicht : 1000; Neu(lager.Filamente, f);
+                double inhalt = f.Rollengewicht > 0 ? f.Rollengewicht : 1000;
+                if (f.Angebrochen > 0)
+                {
+                    // es gibt schon eine angebrochene Rolle: normalerweise ist die alte jetzt leer
+                    var r = MessageBox.Show(this, "Bei „" + f.Name + "“ ist schon eine Rolle angebrochen (" + Fmt.Gramm(f.Angebrochen) + " Rest).\n\n" +
+                        "Ja = die alte Rolle ist leer, der Rest wird durch die neue Rolle ersetzt.\n" +
+                        "Nein = die alte Rolle ist noch nicht leer, beide zählen.\n", "Rolle anbrechen", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                    if (r == DialogResult.Cancel) return;
+                    f.Voll--;
+                    f.Angebrochen = r == DialogResult.Yes ? inhalt : f.Angebrochen + inhalt;
+                }
+                else { f.Voll--; f.Angebrochen = inhalt; }
+                Neu(lager.Filamente, f);
             });
             Knopf("Rest leer", false, (s, a) => { var f = Auswahl<Filament>(); if (f != null) { f.Angebrochen = 0; Neu(lager.Filamente, f); } });
             { Button b = null; b = Knopf("🛒  Shop öffnen", false, (s, a) => ShopOeffnen(b)); }

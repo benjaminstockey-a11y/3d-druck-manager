@@ -284,8 +284,9 @@ namespace DruckManager
                     if (antwort > 0)
                     {
                         double rest = Math.Max(0, Math.Round(antwort - Math.Max(0, sorte.Leerspule)));
-                        sorte.Angebrochen += rest; buchung.Rest = rest;
-                        art = "Angebrochene Rolle ergänzt (+" + Fmt.Gramm(rest) + "): ";
+                        double inhalt = sorte.Rollengewicht > 0 ? sorte.Rollengewicht : 1000;
+                        if (rest >= inhalt - 15) { sorte.Voll++; buchung.Voll = 1; art = "Gewicht = volle Rolle, Bestand +1: "; }   // so schwer wie eine volle Rolle
+                        else { sorte.Angebrochen += rest; buchung.Rest = rest; art = "Angebrochene Rolle ergänzt (+" + Fmt.Gramm(rest) + "): "; }
                     }
                     else { sorte.Voll++; buchung.Voll = 1; }
                 }
