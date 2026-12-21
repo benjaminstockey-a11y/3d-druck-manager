@@ -89,7 +89,8 @@ function handy(d) {
 // Das Foto wird kurz als Google-Dokument mit Texterkennung in Drive abgelegt, der Text gelesen und
 // die Datei sofort wieder endgültig gelöscht.
 function googleOcr(b64, mimeType) {
-  DriveApp.getRootFolder();   // Drive-Berechtigung
+  // Braucht vollen Drive-Zugriff (Datei anlegen/löschen), nicht nur Lesen – darum steht unten DriveApp.createFile
+  DriveApp.getRootFolder();
   const auth = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
   const bd = 'ddmocr' + Date.now();
   const meta = { name: '3D-Druck-Manager Etikett', mimeType: 'application/vnd.google-apps.document' };
@@ -97,7 +98,7 @@ function googleOcr(b64, mimeType) {
     '\r\n--' + bd + '\r\nContent-Type: ' + mimeType + '\r\nContent-Transfer-Encoding: base64\r\n\r\n' + b64 + '\r\n--' + bd + '--').getBytes();
   const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&ocrLanguage=de',
     { method: 'post', contentType: 'multipart/related; boundary=' + bd, payload: body, headers: auth, muteHttpExceptions: true });
-  if (r.getResponseCode() >= 300) throw new Error('Texterkennung fehlgeschlagen (' + r.getResponseCode() + ')');
+  if (r.getResponseCode() >= 300) throw new Error('Texterkennung fehlgeschlagen (' + r.getResponseCode() + ') ' + r.getContentText().slice(0, 300));
   const id = JSON.parse(r.getContentText()).id;
   try {
     let t = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/export?mimeType=text/plain', { headers: auth }).getContentText();
@@ -111,6 +112,7 @@ function googleOcr(b64, mimeType) {
 // Einmal im Editor ausführen, damit Google die Berechtigungen abfragt.
 function berechtigungenPruefen() {
   DriveApp.getRootFolder();
+  if (false) DriveApp.createFile('nie', 'nie');   // nur damit Google vollen Drive-Zugriff abfragt
   UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=user', { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
 }
 
