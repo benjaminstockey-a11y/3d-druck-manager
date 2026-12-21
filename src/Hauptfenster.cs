@@ -308,13 +308,12 @@ namespace DruckManager
         {
             if (preisStatus == null) return;
             string vs = bib.VirtuellStatus ?? "";
-            int offen = -1;
-            if (vs.StartsWith("slict")) { offen = bib.VirtuellOffen(); }
+            int offen = bib.VirtuellOffen();
             string t;
             if (bib.Einst.VirtuellAus) t = "Preise: Hintergrund-Slicer aus";
+            else if (offen > 0 && vs.Length > 0 && !vs.StartsWith("slict")) t = "Hintergrund-Slicer " + vs + " – " + offen + " Dateien offen";
             else if (offen > 0) t = "⟳  Hintergrund-Slicer: noch " + offen + " Dateien";
-            else if (vs.Length > 0 && !vs.StartsWith("slict")) t = "Hintergrund-Slicer: " + vs;
-            else t = "✓  Preise aktuell";
+            else t = "✓  Alle Preise berechnet";
             if (t != preisStatus.Text) preisStatus.Text = t;
             if (offen != letzteOffen) { letzteOffen = offen; liste.Invalidate(); }
         }
@@ -550,7 +549,7 @@ namespace DruckManager
                 if (kommt) bib.VirtuellVorziehen(e);
                 string fehler = (e.Virtuell ?? "").StartsWith("Fehler") ? "\nHintergrund-Slicer: " + e.Virtuell.Substring(7).Trim() : "";
                 if (e.Quelle == 2) { lQuelle.Text = kommt ? "Vorläufig geschätzt – wird gerade im Hintergrund mit deinem Kobra-X-Profil geslict." : "Geschätzt aus dem Modell (Wände ca. 1 mm, 15 % Füllung, PLA)." + fehler; lQuelle.ForeColor = Orange; }
-                else if (e.Quelle == 4) { lQuelle.Text = "✓ Automatisch im Hintergrund geslict (Kobra X, Profil " + e.Virtuell + ")"; lQuelle.ForeColor = Gruen; }
+                else if (e.Quelle == 4) { lQuelle.Text = string.IsNullOrEmpty(e.Virtuell) ? "✓ Automatisch geslict – wird gerade neu berechnet" : "✓ Automatisch im Hintergrund geslict (Kobra X, " + ((e.Virtuell ?? "").StartsWith("eigene") ? "" : "Profil ") + e.Virtuell + ")"; lQuelle.ForeColor = Gruen; }
                 else if (e.Quelle == 3) { lQuelle.Text = "✓ Von dir geslict (Werte aus deinem Slicer)"; lQuelle.ForeColor = Gruen; }
                 else { lQuelle.Text = kommt ? "Werte vom Ersteller – wird gerade im Hintergrund für deinen Kobra X neu geslict." : "Werte aus der Datei – vom Ersteller geslict, evtl. mit anderem Drucker/Profil." + fehler; lQuelle.ForeColor = Color.DimGray; }
                 int stk = (int)nStueck.Value;

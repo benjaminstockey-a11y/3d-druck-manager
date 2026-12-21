@@ -43,7 +43,7 @@ namespace DruckManager
             if (e == null || !e.Analysiert || !string.IsNullOrEmpty(e.Virtuell)) return false;
             string x = e.Endung;
             if (x == "STL" || x == "OBJ") return e.Quelle == 0 || e.Quelle == 2;
-            if (x == "3MF") return e.Quelle == 0 || e.Quelle == 1 || e.Quelle == 2;   // auch Werte vom Ersteller (anderer Drucker/Profil)
+            if (x == "3MF") return e.Quelle == 0 || e.Quelle == 1 || e.Quelle == 2 || e.Quelle == 4;   // auch Werte vom Ersteller (anderer Drucker/Profil)
             return false;
         }
 
@@ -56,6 +56,23 @@ namespace DruckManager
         {
             Thread.Sleep(20000);   // Programmstart nicht ausbremsen
             lock (Sperre) foreach (var x in Eintraege) if ((x.Virtuell ?? "").StartsWith("Fehler: Slicer hat keinen G-Code erzeugt") && !x.Virtuell.Contains("–")) x.Virtuell = "";
+            if (!Einst.Eigene171)
+            {
+                // bis 1.7.0 wurden eigene Kobra-X-Projekte mit dem vorgeschlagenen Profil statt mit ihren eigenen Einstellungen geslict
+                List<Eintrag> l; lock (Sperre) l = Eintraege.Where(x => x.Quelle == 4 && x.Endung == "3MF" && !(x.Virtuell ?? "").Contains("nur Modelle")).ToList();
+                foreach (var x in l)
+                {
+                    try
+                    {
+                        var st = Slicer.LeseSettings(Pfad(x)); object pm = null;
+                        if (st != null) st.TryGetValue("printer_model", out pm);
+                        if (pm != null && pm.ToString().ToLowerInvariant().Contains("kobra x")) lock (Sperre) x.Virtuell = "";
+                    }
+                    catch (Exception) { }
+                }
+                Einst.Eigene171 = true;
+                try { SpeichereEinst(); } catch (Exception) { }
+            }
             int erledigt = 0;
             while (laeuft)
             {
@@ -128,6 +145,19 @@ namespace DruckManager
                 if (pm != null && pm.ToString().ToLowerInvariant().Contains("kobra x")) return "eigene Kobra-X-Werte";
             }
 
+            // eigenes Kobra-X-Projekt ohne Slicer-Ergebnis: genau mit den im Projekt gespeicherten Einstellungen slicen
+            if (e.Endung == "3MF" && Slicer.HatSlicerDaten(quelle))
+            {
+                var st = Slicer.LeseSettings(quelle);
+                object pm = null;
+                if (st != null) st.TryGetValue("printer_model", out pm);
+                if (pm != null && pm.ToString().ToLowerInvariant().Contains("kobra x"))
+                {
+                    string eigen = Versuch(e, quelle, laengeVorher, null, false, true);
+                    if (!eigen.StartsWith("Fehler")) return eigen;
+                }
+            }
+
             bool stuetzen; string grund;
             int pi = Profil.Vorschlag(e, out stuetzen, out grund);
             var profil = Profil.Alle[Math.Max(0, Math.Min(pi, Profil.Alle.Length - 1))];
@@ -149,8 +179,13 @@ namespace DruckManager
             Directory.CreateDirectory(aus);
             try
             {
-                string hinweis, projekt;
-                if (mitDateiEinstellungen)
+                string hinweis = "", projekt;
+                if (profil == null)
+                {
+                    projekt = Path.Combine(arbeit, "eigen.3mf");
+                    File.Copy(quelle, projekt);
+                }
+                else if (mitDateiEinstellungen)
                     projekt = Slicer.ProfilIn3mf(this, e, profil, stuetzen, out hinweis, arbeit);
                 else
                     projekt = Slicer.BaueProjekt(this, new List<Eintrag> { e }, profil, stuetzen, Path.GetFileNameWithoutExtension(e.Datei), out hinweis, arbeit);
@@ -198,6 +233,8 @@ namespace DruckManager
                     lock (log)
                         foreach (string z in log.ToString().Split('\n'))
                             if (z.Contains("[error]") && !z.Contains("calc_exclude_triangles") && !z.Contains("create it")) grund = z.Substring(z.LastIndexOf(']') + 1).Trim();
+                    if (grund.Contains("::")) grund = grund.Substring(grund.LastIndexOf("::") + 2);
+                    if (grund.Length > 90) grund = grund.Substring(0, 90) + " …";
                     return "Fehler: Slicer hat keinen G-Code erzeugt" + (grund.Length > 0 ? " – " + grund : "");
                 }
                 if (gramm <= 0) return "Fehler: kein Gewicht im G-Code";
@@ -211,7 +248,7 @@ namespace DruckManager
                     e.Sekunden = Math.Round(sek);
                     e.Quelle = 4;
                 }
-                return profil.Name.Split(' ')[0] + (stuetzen ? " mit Stützen" : "");
+                return profil == null ? "eigene Projekteinstellungen" : profil.Name.Split(' ')[0] + (stuetzen ? " mit Stützen" : "");
             }
             finally
             {

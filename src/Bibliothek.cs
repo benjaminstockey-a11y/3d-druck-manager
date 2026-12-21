@@ -51,7 +51,8 @@ namespace DruckManager
         public double Runden { get; set; }
         public bool Ueberwachen { get; set; }
         public bool Testversionen { get; set; }
-        public bool VirtuellAus { get; set; }      // true = Preise nicht automatisch im Hintergrund slicen
+        public bool VirtuellAus { get; set; }
+        public bool Eigene171 { get; set; }      // true = Preise nicht automatisch im Hintergrund slicen
         public bool Bereinigt131 { get; set; }
         public bool Bereinigt150 { get; set; }
 
