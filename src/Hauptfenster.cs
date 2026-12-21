@@ -107,9 +107,9 @@ namespace DruckManager
             var updTimer = new Timer { Interval = 60000 };
             updTimer.Tick += (s, a) => { updTimer.Interval = 6 * 3600 * 1000; UpdateSuchen(false); };
             updTimer.Start();
-            // Shops und Preise der Filamente: 20 s nach dem Start, danach alle 12 Stunden
+            // Shops und Preise der Filamente: 20 s nach dem Start, danach stuendlich pruefen (abgerufen wird je Sorte alle 12 Std.)
             var preisTimer = new Timer { Interval = 20000 };
-            preisTimer.Tick += (s, a) => { preisTimer.Interval = 12 * 3600 * 1000; PreisAbruf.Anstossen(lager, false); };
+            preisTimer.Tick += (s, a) => { preisTimer.Interval = 3600 * 1000; PreisAbruf.Anstossen(lager, false); };
             preisTimer.Start();
         }
 

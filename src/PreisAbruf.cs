@@ -41,13 +41,13 @@ namespace DruckManager
             if (faellig.Count == 0) return;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var produkte = new Dictionary<string, Produkt>(StringComparer.OrdinalIgnoreCase);
-            int mitPreis = 0, geprueft = 0; string fehler = null;
+            int mitPreis = 0, geprueft = 0; string fehler = null; bool gesperrt = false;
             Log("--- Abruf " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ", " + faellig.Count + " Sorten");
             foreach (var f in faellig)
             {
                 string hersteller = (f.Hersteller ?? "").Trim();
                 Treffer t = null;
-                if (hersteller.IndexOf("anycubic", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (!gesperrt && hersteller.IndexOf("anycubic", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     try
                     {
@@ -55,6 +55,7 @@ namespace DruckManager
                         if (t == null) Log(f.Name + ": kein passendes Produkt/Farbe gefunden");
                         else Log(f.Name + ": " + t.Preis.ToString("0.00", CultureInfo.InvariantCulture) + " € " + t.Url);
                     }
+                    catch (Gesperrt ex) { t = null; Log(f.Name + ": " + ex.Message); if (fehler == null) fehler = ex.Message; gesperrt = true; }
                     catch (Exception ex) { t = null; Log(f.Name + ": " + ex.GetType().Name + ": " + ex.Message); if (fehler == null) fehler = ex.Message; }
                 }
                 string amazon = AmazonLink(f);
@@ -73,7 +74,9 @@ namespace DruckManager
                     f.Link = ShopLinks.Schreiben(shops);
                     double g = ShopLinks.Guenstigster(f.Link);
                     if (g > 0) f.Preis = g;
-                    f.AutoSig = sig; f.AutoZeit = DateTime.Now;
+                    f.AutoSig = sig;
+                    bool nochmal = t == null && gesperrt && hersteller.IndexOf("anycubic", StringComparison.OrdinalIgnoreCase) >= 0;
+                    f.AutoZeit = nochmal ? DateTime.Now.AddHours(-11) : DateTime.Now;   // gebremst: in 1 Stunde erneut
                     int i = lager.Filamente.IndexOf(f);
                     if (i >= 0) lager.Filamente.ResetItem(i);
                 });
@@ -97,7 +100,7 @@ namespace DruckManager
 
         // ------------------------------------------------------------ Anycubic (Shopify)
         class Treffer { public string Url; public double Preis; }
-        class Produkt { public string Handle; public string Titel; public List<Variante> Varianten = new List<Variante>(); }
+        class Produkt { public string Handle; public string Titel; public double Preis; }
         class Variante { public long Id; public string Titel; public double Preis; public bool Da; }
 
         static void Log(string z)
@@ -133,6 +136,7 @@ namespace DruckManager
             catch (WebException ex)
             {
                 var r = ex.Response as HttpWebResponse;
+                if (r != null && (int)r.StatusCode == 429) throw new Gesperrt("Shop bremst gerade (429) – neuer Versuch in einer Stunde");
                 throw new Exception(r != null ? "HTTP " + (int)r.StatusCode + " " + r.StatusDescription + " bei " + url : ex.Message + " bei " + url);
             }
         }
@@ -167,38 +171,30 @@ namespace DruckManager
 
         static readonly string[] ausschliessen = { "mix", "refill", "angebote", "set", "paket", "bundle", "weihnachtswunderland" };
 
-        // ganzer Filament-Katalog in EINER Anfrage (Einzelabfragen blockt der Shop mit "429 Too Many Requests")
-        static List<Produkt> katalog; static DateTime katalogZeit;
-        static List<Produkt> Katalog()
+        // Produkte ueber die Shop-Suche (die nutzt auch die Suchleiste der Webseite).
+        // Die Produkt-Detailabfragen (.js/.json) blockt der Shop fuer Programme mit "429 Too Many Requests".
+        // Die Suche liefert je Produkt den Preis (alle Farben kosten dort gleich viel).
+        static readonly Dictionary<string, List<Produkt>> suchCache = new Dictionary<string, List<Produkt>>(StringComparer.OrdinalIgnoreCase);
+        static DateTime suchCacheZeit;
+        public class Gesperrt : Exception { public Gesperrt(string m) : base(m) { } }
+
+        static List<Produkt> Suche(string begriff)
         {
-            if (katalog != null && (DateTime.Now - katalogZeit).TotalMinutes < 30) return katalog;
-            string json;
-            try { json = Holen(ANY + "/collections/filament/products.json?limit=250"); }
-            catch (Exception) { json = Holen(ANY + "/products.json?limit=250"); }
+            if ((DateTime.Now - suchCacheZeit).TotalMinutes > 30) { suchCache.Clear(); suchCacheZeit = DateTime.Now; }
+            List<Produkt> l;
+            if (suchCache.TryGetValue(begriff, out l)) return l;
+            string json = Holen(ANY + "/search/suggest.json?q=" + Uri.EscapeDataString(begriff) + "&resources%5Btype%5D=product&resources%5Blimit%5D=10");
             var js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             var d = js.DeserializeObject(json) as Dictionary<string, object>;
-            var l = new List<Produkt>();
-            foreach (var o in (d != null && d.ContainsKey("products") ? d["products"] as object[] : null) ?? new object[0])
+            l = new List<Produkt>();
+            foreach (var o in (Pfad(d, "resources", "results", "products") as object[]) ?? new object[0])
             {
                 var pd = o as Dictionary<string, object>; if (pd == null) continue;
-                var p = new Produkt { Handle = Convert.ToString(pd["handle"]), Titel = Convert.ToString(pd["title"]) };
-                foreach (var v in (pd.ContainsKey("variants") ? pd["variants"] as object[] : null) ?? new object[0])
-                {
-                    var vd = v as Dictionary<string, object>; if (vd == null) continue;
-                    double preis; double.TryParse(Convert.ToString(vd["price"], CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out preis);
-                    p.Varianten.Add(new Variante
-                    {
-                        Id = Convert.ToInt64(vd["id"]),
-                        Titel = Convert.ToString(vd["title"]),
-                        Preis = preis,
-                        Da = vd.ContainsKey("available") && vd["available"] is bool && (bool)vd["available"]
-                    });
-                }
-                l.Add(p);
+                double preis; double.TryParse(Convert.ToString(pd["price"], CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out preis);
+                l.Add(new Produkt { Handle = Convert.ToString(pd["handle"]), Titel = Convert.ToString(pd["title"]), Preis = preis });
             }
-            if (l.Count == 0) throw new Exception("Anycubic-Katalog leer");
-            katalog = l; katalogZeit = DateTime.Now;
-            Log("Katalog geladen: " + l.Count + " Produkte");
+            suchCache[begriff] = l;
+            Log("Suche \"" + begriff + "\": " + l.Count + " Produkte");
             return l;
         }
 
@@ -207,41 +203,15 @@ namespace DruckManager
             string suche;
             string ziel = ZielTitel(f, out suche);
             Produkt p = null; int besteWertung = -1;
-            foreach (var k in Katalog())
+            foreach (var k in Suche(suche))
             {
                 string titel = Norm(k.Titel);
                 if (ausschliessen.Any(a => titel.Split(' ').Contains(a))) continue;
                 int w = titel == ziel ? 100 : titel.StartsWith(ziel + " ") ? 60 : ziel.Split(' ').All(z => titel.Split(' ').Contains(z)) ? 40 : -1;
                 if (w > besteWertung) { besteWertung = w; p = k; }
             }
-            if (besteWertung < 0) p = null;
-            if (p == null || p.Varianten.Count == 0) return null;
-
-            // Variante: Farbe passend, Gewicht passend (1 kg)
-            string[] farbe = Norm(f.Farbe).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Where(x => x != "?").ToArray();
-            string kg = f.Rollengewicht >= 1000 ? (f.Rollengewicht / 1000.0).ToString("0.#", CultureInfo.InvariantCulture) + " kg" : f.Rollengewicht + " g";
-            Variante beste = null; int bw = -1;
-            foreach (var v in p.Varianten)
-            {
-                string[] teile = v.Titel.Split('/');
-                string vf = Norm(teile[0]);
-                string vg = teile.Length > 1 ? Norm(teile[1]) : "";
-                var vw = vf.Split(' ');
-                int w = 0;
-                if (farbe.Length > 0)
-                {
-                    if (vf == string.Join(" ", farbe)) w += 100;
-                    else if (farbe.All(x => vw.Contains(x))) w += 70;
-                    else if (farbe.All(x => vf.Contains(x))) w += 50;   // z. B. "Perlschwarz" fuer "Schwarz"
-                    else continue;
-                    w -= Math.Max(0, vw.Length - farbe.Length) * 5;
-                }
-                if (vg == Norm(kg)) w += 20;
-                if (v.Da) w += 5;
-                if (w > bw) { bw = w; beste = v; }
-            }
-            if (beste == null) return null;
-            return new Treffer { Url = ANY + "/products/" + p.Handle + "?variant=" + beste.Id, Preis = beste.Preis };
+            if (p == null || besteWertung < 0 || p.Preis <= 0) return null;
+            return new Treffer { Url = ANY + "/products/" + p.Handle, Preis = p.Preis };
         }
 
         static object Pfad(Dictionary<string, object> d, params string[] schluessel)
