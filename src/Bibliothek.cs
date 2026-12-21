@@ -26,6 +26,7 @@ namespace DruckManager
         public DateTime Hinzu { get; set; }
         public bool Analysiert { get; set; }
         public long Laenge { get; set; }
+        public string Virtuell { get; set; }     // Hintergrund-Slicer: leer = noch nicht, sonst Profilname oder "Fehler: …"
 
         [ScriptIgnore] public string Name { get { return Path.GetFileName(Datei); } }
         [ScriptIgnore] public string Endung { get { return Path.GetExtension(Datei).TrimStart('.').ToUpperInvariant(); } }
@@ -50,6 +51,7 @@ namespace DruckManager
         public double Runden { get; set; }
         public bool Ueberwachen { get; set; }
         public bool Testversionen { get; set; }
+        public bool VirtuellAus { get; set; }      // true = Preise nicht automatisch im Hintergrund slicen
         public bool Bereinigt131 { get; set; }
         public bool Bereinigt150 { get; set; }
 
@@ -238,7 +240,7 @@ namespace DruckManager
     }
 
     // ------------------------------------------------------------------ Bibliothek
-    public class Bibliothek
+    public partial class Bibliothek
     {
         public static string DatenOrdner = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "3D-Druck-Manager");
         static string IndexDatei { get { return Path.Combine(DatenOrdner, "index.json"); } }
@@ -457,6 +459,7 @@ namespace DruckManager
                 if (n > 0) Melde(n + " Datei(en) mit falsch geteilten Slicer-Werten zurückgesetzt – bitte neu slicen");
             }
             arbeiter = new Thread(Arbeit); arbeiter.IsBackground = true; arbeiter.Priority = ThreadPriority.BelowNormal; arbeiter.Start();
+            VirtuellStarten();
         }
         public void Stoppen() { laeuft = false; signal.Set(); }
         public void Anstossen() { signal.Set(); }
@@ -489,6 +492,7 @@ namespace DruckManager
 
         void Bearbeite(Eintrag e)
         {
+            e.Virtuell = "";
             string voll = Pfad(e);
             try
             {

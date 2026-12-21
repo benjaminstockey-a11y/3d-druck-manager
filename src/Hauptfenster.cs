@@ -452,9 +452,13 @@ namespace DruckManager
             {
                 string pre = e.Quelle == 2 ? "≈ " : "";
                 lWerte.Text = "Gewicht: " + pre + Fmt.Gramm(e.Gramm) + "\nDruckzeit: " + pre + Fmt.Zeit(e.Sekunden) + "\nGröße: " + groesse;
-                if (e.Quelle == 2) { lQuelle.Text = "Geschätzt aus dem Modell (Wände ca. 1 mm, 15 % Füllung, PLA). Genau wird es nach dem Slicen."; lQuelle.ForeColor = Orange; }
+                bool kommt = bib.BrauchtVirtuell(e) && !bib.Einst.VirtuellAus;
+                if (kommt) bib.VirtuellVorziehen(e);
+                string fehler = (e.Virtuell ?? "").StartsWith("Fehler") ? "\nHintergrund-Slicer: " + e.Virtuell.Substring(7).Trim() : "";
+                if (e.Quelle == 2) { lQuelle.Text = kommt ? "Vorläufig geschätzt – wird gerade im Hintergrund mit deinem Kobra-X-Profil geslict." : "Geschätzt aus dem Modell (Wände ca. 1 mm, 15 % Füllung, PLA)." + fehler; lQuelle.ForeColor = Orange; }
+                else if (e.Quelle == 4) { lQuelle.Text = "✓ Automatisch im Hintergrund geslict (Kobra X, Profil " + e.Virtuell + ")"; lQuelle.ForeColor = Gruen; }
                 else if (e.Quelle == 3) { lQuelle.Text = "✓ Von dir geslict (Werte aus deinem Slicer)"; lQuelle.ForeColor = Gruen; }
-                else { lQuelle.Text = "Werte aus der Datei – vom Ersteller geslict, evtl. mit anderem Drucker/Profil. Für deinen Kobra X neu slicen."; lQuelle.ForeColor = Color.DimGray; }
+                else { lQuelle.Text = kommt ? "Werte vom Ersteller – wird gerade im Hintergrund für deinen Kobra X neu geslict." : "Werte aus der Datei – vom Ersteller geslict, evtl. mit anderem Drucker/Profil." + fehler; lQuelle.ForeColor = Color.DimGray; }
                 int stk = (int)nStueck.Value;
                 var x = Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst, stk);
                 lKosten.Text = string.Format("Filament (+{0:0} % Fehldrucke)\nStrom\nVerschleiß Drucker\nArbeitszeit ({1:0} min)", bib.Einst.Fehldruck, bib.Einst.ArbeitMin);

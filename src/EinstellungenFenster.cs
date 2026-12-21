@@ -9,7 +9,7 @@ namespace DruckManager
     {
         readonly Bibliothek bib;
         TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere;
-        CheckBox cUeb, cAuto, cTest;
+        CheckBox cUeb, cAuto, cTest, cVirt;
         NumericUpDown nFil, nStrom, nWatt, nFehl, nVersch, nArbeit, nLohn, nAuf, nMin, nRund;
 
         public EinstellungenFenster(Bibliothek b)
@@ -19,7 +19,7 @@ namespace DruckManager
             Font = new Font("Segoe UI", 9.5f);
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            Width = 720; Height = 790;
+            Width = 720; Height = 830;
             var st = b.Einst;
             int y = 14;
             Titel("Ordner", ref y);
@@ -41,6 +41,9 @@ namespace DruckManager
             tVorlage = Pfad("Vorlage (.3mf vom Kobra X):", st.Vorlage3mf, false, ref y);
             string vinfo; string v = Slicer.FindeVorlage(b, out vinfo);
             Hinweis(string.IsNullOrEmpty(st.Vorlage3mf) ? (v != null ? "Leer lassen = automatisch neueste eigene Kobra-X-3MF: " + vinfo : "Noch keine Kobra-X-3MF in der Sammlung – im Slicer ein Projekt speichern") : "Drucker, Filament und Grundeinstellungen werden aus dieser Datei übernommen", ref y);
+
+            cVirt = new CheckBox { Left = 200, Top = y, Width = 480, Text = "Preise automatisch im Hintergrund mit dem Slicer berechnen", Checked = !st.VirtuellAus };
+            Controls.Add(cVirt); y += 30;
 
             Titel("Preise", ref y);
             int y0 = y;
@@ -132,6 +135,7 @@ namespace DruckManager
             st.Verschleiss = (double)nVersch.Value; st.ArbeitMin = (double)nArbeit.Value; st.Stundenlohn = (double)nLohn.Value; st.Aufschlag = (double)nAuf.Value;
             st.Mindestpreis = (double)nMin.Value; st.Runden = (double)nRund.Value;
             st.Testversionen = cTest.Checked;
+            st.VirtuellAus = !cVirt.Checked;
             try { Programm.Autostart = cAuto.Checked; } catch (Exception) { }
         }
     }

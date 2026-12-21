@@ -129,7 +129,7 @@ namespace DruckManager
         class Teil { public string Name; public List<float> Netz; public float MinX, MinY, MinZ, MaxX, MaxY, MaxZ; }
 
         // liefert den Pfad der erzeugten Datei
-        public static string BaueProjekt(Bibliothek b, List<Eintrag> dateien, Profil profil, bool stuetzen, string titel, out string hinweis)
+        public static string BaueProjekt(Bibliothek b, List<Eintrag> dateien, Profil profil, bool stuetzen, string titel, out string hinweis, string zielOrdner = null)
         {
             hinweis = "";
             string vinfo;
@@ -178,7 +178,7 @@ namespace DruckManager
             // hohe Teile zuerst – so passen mehr Teile auf eine Platte
             teile = teile.OrderByDescending(t => t.MaxY - t.MinY).ToList();
 
-            string ordner = Path.Combine(b.Einst.Bibliothek, "_Slicer");
+            string ordner = zielOrdner ?? Path.Combine(b.Einst.Bibliothek, "_Slicer");
             Directory.CreateDirectory(ordner);
             string ziel = Path.Combine(ordner, Bibliothek.Sauber(titel) + " - " + profil.Name.Split(' ')[0] + (stuetzen ? " mit Stützen" : "") + ".3mf");
             foreach (char c in Path.GetInvalidFileNameChars()) if (c != '\\' && c != ':') ziel = ziel.Replace(c.ToString(), "");
@@ -313,7 +313,7 @@ namespace DruckManager
             return r;
         }
 
-        public static string ProfilIn3mf(Bibliothek b, Eintrag e, Profil profil, bool stuetzen, out string hinweis)
+        public static string ProfilIn3mf(Bibliothek b, Eintrag e, Profil profil, bool stuetzen, out string hinweis, string zielOrdner = null)
         {
             hinweis = "";
             string quelle = b.Pfad(e);
@@ -361,7 +361,7 @@ namespace DruckManager
             if (stuetzen) { neu["support_type"] = "tree(auto)"; geaendert.Add("support_type"); }
             MarkiereGeaendert(neu, geaendert);
 
-            string ordner = Path.Combine(b.Einst.Bibliothek, "_Slicer");
+            string ordner = zielOrdner ?? Path.Combine(b.Einst.Bibliothek, "_Slicer");
             Directory.CreateDirectory(ordner);
             string ziel = Path.Combine(ordner, Bibliothek.Sauber(Path.GetFileNameWithoutExtension(e.Datei)) + " - " + profil.Name.Split(' ')[0] + (stuetzen ? " mit Stützen" : "") + ".3mf");
             foreach (char ch in Path.GetInvalidFileNameChars()) if (ch != '\\' && ch != ':') ziel = ziel.Replace(ch.ToString(), "");

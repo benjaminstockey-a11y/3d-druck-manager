@@ -1,0 +1,193 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace DruckManager
+{
+    // Hintergrund-Slicer: Dateien ohne eigene Kobra-X-Werte werden ohne Fenster mit dem echten
+    // Anycubic Slicer Next (Kommandozeile) und dem vorgeschlagenen Profil geslict.
+    // Gewicht und Druckzeit kommen dann aus dem erzeugten G-Code (Quelle 4).
+    public partial class Bibliothek
+    {
+        Thread virtuellThread;
+        readonly AutoResetEvent virtuellSignal = new AutoResetEvent(false);
+        Eintrag virtuellVorrang;
+        public volatile string VirtuellStatus = "";
+
+        static string VirtuellOrdner { get { return Path.Combine(Path.GetTempPath(), "3D-Druck-Manager-Slicen"); } }
+
+        void VirtuellStarten()
+        {
+            if (virtuellThread != null) return;
+            virtuellThread = new Thread(VirtuellArbeit);
+            virtuellThread.IsBackground = true;
+            virtuellThread.Priority = ThreadPriority.Lowest;
+            virtuellThread.Start();
+        }
+
+        // Datei, die der Benutzer gerade ansieht, als naechste slicen
+        public void VirtuellVorziehen(Eintrag e)
+        {
+            if (e == null || !BrauchtVirtuell(e)) return;
+            virtuellVorrang = e;
+            virtuellSignal.Set();
+        }
+
+        public bool BrauchtVirtuell(Eintrag e)
+        {
+            if (e == null || !e.Analysiert || !string.IsNullOrEmpty(e.Virtuell)) return false;
+            string x = e.Endung;
+            if (x == "STL" || x == "OBJ") return e.Quelle == 0 || e.Quelle == 2;
+            if (x == "3MF") return e.Quelle == 0 || e.Quelle == 1 || e.Quelle == 2;   // auch Werte vom Ersteller (anderer Drucker/Profil)
+            return false;
+        }
+
+        public int VirtuellOffen()
+        {
+            lock (Sperre) return Eintraege.Count(BrauchtVirtuell);
+        }
+
+        void VirtuellArbeit()
+        {
+            Thread.Sleep(20000);   // Programmstart nicht ausbremsen
+            int erledigt = 0;
+            while (laeuft)
+            {
+                Eintrag e = null; string warum = "";
+                try
+                {
+                    if (Einst.VirtuellAus) warum = "ausgeschaltet";
+                    else if (Slicer.Finde(Einst) == null) warum = "Anycubic Slicer Next nicht gefunden";
+                    else if (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline) warum = "pausiert (Akkubetrieb)";
+                    else
+                    {
+                        bool analyseLaeuft;
+                        lock (Sperre) analyseLaeuft = Eintraege.Any(x => !x.Analysiert);
+                        if (analyseLaeuft) warum = "wartet auf Auswertung";
+                        else
+                        {
+                            var v = virtuellVorrang; virtuellVorrang = null;
+                            lock (Sperre)
+                            {
+                                if (v != null && Eintraege.Contains(v) && BrauchtVirtuell(v)) e = v;
+                                else e = Eintraege.Where(BrauchtVirtuell).OrderByDescending(x => x.Hinzu).FirstOrDefault();
+                            }
+                        }
+                    }
+                }
+                catch (Exception) { }
+
+                if (e == null)
+                {
+                    VirtuellStatus = warum;
+                    if (erledigt > 0 && warum == "") { Melde("Hintergrund-Slicer: alle Preise berechnet (" + erledigt + " Dateien)"); erledigt = 0; }
+                    virtuellSignal.WaitOne(warum == "" ? 60000 : 30000);
+                    continue;
+                }
+
+                int rest = VirtuellOffen();
+                VirtuellStatus = "slict " + e.Name + " (noch " + rest + ")";
+                Melde("Hintergrund-Slicer: " + e.Name + " … noch " + rest);
+                string ergebnis;
+                try { ergebnis = SliceEinen(e); }
+                catch (Exception ex) { ergebnis = "Fehler: " + ex.Message; }
+                if (ergebnis.StartsWith("Fehler") && ergebnis.Contains("Vorlage"))
+                {
+                    // ohne Kobra-X-Vorlage geht nichts – nicht als Fehler der Datei merken, spaeter erneut versuchen
+                    VirtuellStatus = "keine Kobra-X-Vorlage";
+                    Melde("Hintergrund-Slicer: keine Kobra-X-Vorlage – bitte ein Kobra-X-Projekt (.3mf) aus dem Slicer in die Sammlung legen");
+                    virtuellSignal.WaitOne(10 * 60000);
+                    continue;
+                }
+                lock (Sperre) e.Virtuell = ergebnis.Length > 200 ? ergebnis.Substring(0, 200) : ergebnis;
+                if (!ergebnis.StartsWith("Fehler")) erledigt++;
+                Speichern(); Feuer();
+                Thread.Sleep(1500);
+            }
+        }
+
+        // ein Eintrag: Projekt mit Kobra-X-Vorlage + Profil bauen, per Kommandozeile slicen, G-Code auswerten
+        string SliceEinen(Eintrag e)
+        {
+            string quelle = Pfad(e);
+            if (!File.Exists(quelle)) return "Fehler: Datei fehlt";
+            long laengeVorher = new FileInfo(quelle).Length;
+
+            // schon fuer den Kobra X geslicte 3MF (z. B. eigene Projekte) behalten ihre echten Werte
+            if (e.Endung == "3MF" && e.Quelle == 1)
+            {
+                var st = Slicer.LeseSettings(quelle);
+                object pm = null;
+                if (st != null) st.TryGetValue("printer_model", out pm);
+                if (pm != null && pm.ToString().ToLowerInvariant().Contains("kobra x")) return "eigene Kobra-X-Werte";
+            }
+
+            bool stuetzen; string grund;
+            int pi = Profil.Vorschlag(e, out stuetzen, out grund);
+            var profil = Profil.Alle[Math.Max(0, Math.Min(pi, Profil.Alle.Length - 1))];
+
+            string arbeit = Path.Combine(VirtuellOrdner, Guid.NewGuid().ToString("N").Substring(0, 8));
+            string aus = Path.Combine(arbeit, "out");
+            Directory.CreateDirectory(aus);
+            try
+            {
+                string hinweis, projekt;
+                if (e.Endung == "3MF" && Slicer.HatSlicerDaten(quelle))
+                    projekt = Slicer.ProfilIn3mf(this, e, profil, stuetzen, out hinweis, arbeit);
+                else
+                    projekt = Slicer.BaueProjekt(this, new List<Eintrag> { e }, profil, stuetzen, Path.GetFileNameWithoutExtension(e.Datei), out hinweis, arbeit);
+
+                // einfacher Name ohne Sonderzeichen fuer die Kommandozeile
+                string kurz = Path.Combine(arbeit, "projekt.3mf");
+                File.Move(projekt, kurz);
+
+                string exe = Slicer.Finde(Einst);
+                var psi = new ProcessStartInfo(exe, "--slice 0 --outputdir \"" + aus + "\" \"" + kurz + "\"");
+                psi.WorkingDirectory = arbeit;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                using (var p = Process.Start(psi))
+                {
+                    try { p.PriorityClass = ProcessPriorityClass.Idle; } catch (Exception) { }
+                    if (!p.WaitForExit(20 * 60 * 1000))
+                    {
+                        try { p.Kill(); } catch (Exception) { }
+                        return "Fehler: Slicen dauerte länger als 20 Minuten";
+                    }
+                }
+
+                var gcodes = Directory.GetFiles(aus, "*.gcode", SearchOption.AllDirectories);
+                double gramm = 0, sek = 0;
+                foreach (string g in gcodes)
+                {
+                    double a, b;
+                    using (var r = new StreamReader(g, Encoding.UTF8)) Kosten.GcodeInfo(r, out a, out b);
+                    gramm += a; sek += b;
+                }
+                if (gcodes.Length == 0) return "Fehler: Slicer hat keinen G-Code erzeugt" + (hinweis.Contains("größer als das Druckbett") ? " (größer als das Druckbett)" : "");
+                if (gramm <= 0) return "Fehler: kein Gewicht im G-Code";
+
+                // inzwischen geaendert oder geloescht? dann verwerfen
+                if (!File.Exists(quelle) || new FileInfo(quelle).Length != laengeVorher) return "";
+                lock (Sperre)
+                {
+                    if (!Eintraege.Contains(e)) return "";
+                    e.Gramm = Math.Round(gramm, 2);
+                    e.Sekunden = Math.Round(sek);
+                    e.Quelle = 4;
+                }
+                return profil.Name.Split(' ')[0] + (stuetzen ? " mit Stützen" : "");
+            }
+            finally
+            {
+                try { Directory.Delete(arbeit, true); } catch (Exception) { }
+            }
+        }
+    }
+}
