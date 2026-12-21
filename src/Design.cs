@@ -126,7 +126,12 @@ namespace DruckManager
             var b = e.Item as ToolStripButton;
             var r = new Rectangle(0, 2, e.Item.Width - 1, e.Item.Height - 5);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            if (b != null && b.Tag as string == "akzent")
+            if (b != null && b.Tag as string == "aktiv")
+            {
+                Design.FuelleRund(e.Graphics, r, 6, Design.KopfHover, null);
+                using (var br = new SolidBrush(Design.Akzent)) e.Graphics.FillRectangle(br, 10, e.Item.Height - 4, e.Item.Width - 20, 2);
+            }
+            else if (b != null && b.Tag as string == "akzent")
                 Design.FuelleRund(e.Graphics, r, 6, e.Item.Selected ? Color.FromArgb(22, 101, 52) : Design.Gruen, null);
             else if (e.Item.Selected || e.Item.Pressed)
                 Design.FuelleRund(e.Graphics, r, 6, Design.KopfHover, null);

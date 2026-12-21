@@ -21,6 +21,8 @@ namespace DruckManager
         static readonly Color Gruen = Design.Gruen;
         static readonly Color Orange = Design.Orange;
         ToolStripStatusLabel preisStatus;
+        Lager lager; FilamentAnsicht filamentAnsicht; TeileAnsicht teileAnsicht; Control modellAnsicht;
+        ToolStripButton navModelle, navFilament, navTeile; ToolStripLabel sortLabel; Button bGedruckt;
 
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
@@ -47,7 +49,17 @@ namespace DruckManager
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Hell;
+            lager = new Lager(bib);
+            lager.Laden();
+            lager.UiAufruf = a => { try { if (IsHandleCreated && InvokeRequired) Invoke(a); else a(); } catch (Exception) { a(); } };
+            lager.FotoErkannt += (m, f) => BeginInvokeSicher(() =>
+            {
+                tray.ShowBalloonTip(6000, "Filament-Foto eingelesen", m, ToolTipIcon.Info);
+                statusLabel.Text = m;
+                if (filamentAnsicht != null) filamentAnsicht.Aktualisieren();
+            });
             Baue();
+            try { lager.FotosBeobachten(); } catch (Exception) { }
             // Hintergrund-Meldungen nur gesammelt uebernehmen, damit die Oberflaeche flüssig bleibt
             bib.Geaendert += () => { geaendert = true; };
             bib.Status += s => { statusText = s; };
@@ -100,7 +112,11 @@ namespace DruckManager
             // Kopfleiste
             leiste = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, BackColor = Design.Kopf, ForeColor = Design.KopfText, Padding = new Padding(14, 10, 14, 10), Renderer = new KopfRenderer(), AutoSize = true, Font = Design.Schrift(9.5f) };
             var logo = new ToolStripLabel("◆") { Font = Design.Fett(14f), ForeColor = Design.Akzent, Margin = new Padding(0, 0, 6, 0) };
-            var titel = new ToolStripLabel("3D-Druck-Manager") { Font = Design.Fett(13f), ForeColor = Color.White, Margin = new Padding(0, 0, 26, 0) };
+            var titel = new ToolStripLabel("3D-Druck-Manager") { Font = Design.Fett(13f), ForeColor = Color.White, Margin = new Padding(0, 0, 22, 0) };
+            navModelle = Knopf("Modelle", (s, a) => Ansicht(0));
+            navFilament = Knopf("Filament", (s, a) => Ansicht(1));
+            navTeile = Knopf("Ersatzteile & Zubehör", (s, a) => Ansicht(2));
+            navTeile.Margin = new Padding(3, 0, 22, 0);
             suche = new ToolStripTextBox { Width = 320, AutoSize = false, BorderStyle = BorderStyle.FixedSingle, Font = Design.Schrift(10f), Margin = new Padding(0, 2, 10, 2) };
             suche.TextBox.Width = 320;
             Design.Platzhalter(suche.TextBox, "Dateien und Projekte durchsuchen …");
@@ -115,7 +131,8 @@ namespace DruckManager
             bUpdate = Knopf("⬆  Update installieren", (s, a) => UpdateInstallieren());
             bUpdate.Tag = "akzent"; bUpdate.ForeColor = Color.White; bUpdate.Font = Design.Fett(9.5f); bUpdate.Visible = false;
             foreach (ToolStripItem k in new ToolStripItem[] { bDownloads, bSammlung, bEinst, bUpdate }) k.Alignment = ToolStripItemAlignment.Right;
-            leiste.Items.AddRange(new ToolStripItem[] { logo, titel, suche, new ToolStripLabel("Sortieren") { ForeColor = Design.KopfLeise, Margin = new Padding(4, 0, 6, 0) }, sortierung,
+            sortLabel = new ToolStripLabel("Sortieren") { ForeColor = Design.KopfLeise, Margin = new Padding(4, 0, 6, 0) };
+            leiste.Items.AddRange(new ToolStripItem[] { logo, titel, navModelle, navFilament, navTeile, suche, sortLabel, sortierung,
                 bEinst, bSammlung, bDownloads, bUpdate });
 
             // Statusleiste unten
@@ -170,9 +187,17 @@ namespace DruckManager
             var splitLinks = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 1, BackColor = Design.Rand };
             splitLinks.Panel1.Controls.Add(links);
             splitLinks.Panel2.Controls.Add(splitRechts);
-            Controls.Add(splitLinks);
+            // Inhalt: Modelle, Filament, Ersatzteile – je nach Reiter
+            modellAnsicht = splitLinks;
+            filamentAnsicht = new FilamentAnsicht(lager) { Visible = false };
+            filamentAnsicht.FotoOrdner = () => string.IsNullOrWhiteSpace(bib.Einst.FotoOrdner) ? Lager.StandardFotoOrdner : bib.Einst.FotoOrdner;
+            teileAnsicht = new TeileAnsicht(lager) { Visible = false };
+            var inhalt = new Panel { Dock = DockStyle.Fill };
+            inhalt.Controls.Add(splitLinks); inhalt.Controls.Add(filamentAnsicht); inhalt.Controls.Add(teileAnsicht);
+            Controls.Add(inhalt);
             Controls.Add(leiste);
             Controls.Add(fuss);
+            Ansicht(0);
             Load += (s, a) =>
             {
                 splitLinks.SplitterDistance = 270;
@@ -249,9 +274,52 @@ namespace DruckManager
             bOeffnen = Btn("Im Slicer öffnen (Datei unverändert)", 814, (s, a) => OeffneOriginal(), false);
             bVerschieben = Btn("In anderes Projekt verschieben …", 852, (s, a) => Verschieben(), false);
             bOrdner = Btn("Im Ordner zeigen", 890, (s, a) => ImOrdner(), false);
+            bGedruckt = Btn("✓  Gedruckt – Filament abziehen …", 928, (s, a) => Gedruckt(), false);
             ZeigeDetails(null);
         }
         string vorschlagText = "";
+
+        void Ansicht(int n)
+        {
+            modellAnsicht.Visible = n == 0; filamentAnsicht.Visible = n == 1; teileAnsicht.Visible = n == 2;
+            var navs = new[] { navModelle, navFilament, navTeile };
+            for (int i = 0; i < navs.Length; i++) { navs[i].Tag = i == n ? "aktiv" : null; navs[i].ForeColor = i == n ? Color.White : Design.KopfLeise; }
+            suche.Visible = sortLabel.Visible = sortierung.Visible = n == 0;
+            if (n == 1) filamentAnsicht.Aktualisieren();
+            if (n == 2) teileAnsicht.Aktualisieren();
+            leiste.Invalidate();
+        }
+
+        // Druck fertig: Filamentverbrauch (Gewicht x Stueck) von einer Sorte abziehen
+        void Gedruckt()
+        {
+            var e = aktuell; if (e == null) return;
+            if (lager.Filamente.Count == 0) { MessageBox.Show(this, "Noch kein Filament angelegt – oben unter „Filament“ eine Sorte anlegen oder ein Etikett-Foto einlesen.", Text); return; }
+            double vorschlag = Math.Round(e.Gramm * (double)nStueck.Value);
+            using (var f = new Form { Text = "Gedruckt – Filament abziehen", Width = 480, Height = 230, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Font, BackColor = Design.Flaeche })
+            {
+                var l1 = new Label { Text = "Welches Filament wurde verwendet?", Left = 16, Top = 16, Width = 430 };
+                var cb = new ComboBox { Left = 16, Top = 40, Width = 432, DropDownStyle = ComboBoxStyle.DropDownList };
+                foreach (var x in lager.Filamente) cb.Items.Add(x.Name + "  (" + x.Bestand + ")");
+                int vor = lager.Filamente.ToList().FindIndex(x => x.Name == lager.LetzteSorte);
+                cb.SelectedIndex = vor >= 0 ? vor : 0;
+                var l2 = new Label { Text = "Verbrauch (" + (nStueck.Value > 1 ? nStueck.Value + " Stück, " : "") + "Gewicht laut Slicer):", Left = 16, Top = 78, Width = 300 };
+                var n = new NumericUpDown { Left = 320, Top = 76, Width = 90, Minimum = 0, Maximum = 100000, DecimalPlaces = 0, Value = (decimal)Math.Max(0, vorschlag), TextAlign = HorizontalAlignment.Right };
+                var lg = new Label { Text = "g", Left = 416, Top = 78, Width = 30 };
+                var ok = new Button { Text = "Abziehen", Left = 252, Top = 130, Width = 96, Height = 30, DialogResult = DialogResult.OK };
+                var ab = new Button { Text = "Abbrechen", Left = 354, Top = 130, Width = 96, Height = 30, DialogResult = DialogResult.Cancel };
+                Design.Knopf(ok, true); Design.Knopf(ab, false);
+                f.Controls.AddRange(new Control[] { l1, cb, l2, n, lg, ok, ab }); f.AcceptButton = ok; f.CancelButton = ab;
+                if (f.ShowDialog(this) != DialogResult.OK || cb.SelectedIndex < 0) return;
+                var sorte = lager.Filamente[cb.SelectedIndex];
+                sorte.Verbrauche((double)n.Value);
+                lager.LetzteSorte = sorte.Name;
+                lager.Filamente.ResetItem(cb.SelectedIndex);
+                lager.Speichern();
+                statusLabel.Text = Fmt.Gramm((double)n.Value) + " von " + sorte.Name + " abgezogen – noch " + sorte.Bestand + (sorte.Nachbestellen > 0 ? " · ⚠ nachbestellen" : "");
+                if (sorte.Nachbestellen > 0) tray.ShowBalloonTip(6000, "Filament nachbestellen", sorte.Name + ": nur noch " + sorte.Voll + " volle Rolle(n), Mindestbestand " + sorte.Mindest + ".", ToolTipIcon.Warning);
+            }
+        }
 
         // ------------------------------------------------------------ Zeichnen
         void ProjektZeichnen(object sender, DrawItemEventArgs e)
@@ -515,7 +583,7 @@ namespace DruckManager
             gezeigtAnalysiert = e != null && e.Analysiert;
             detailSignatur = e == null ? "" : e.Quelle + "|" + e.Gramm + "|" + e.Sekunden + "|" + e.Virtuell;
             bool da = e != null;
-            foreach (Control c in new Control[] { cbProfil, chkStuetzen, bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben }) c.Enabled = da;
+            foreach (Control c in new Control[] { cbProfil, chkStuetzen, bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben, bGedruckt }) c.Enabled = da;
             if (grossBild.Image != null) { var alt = grossBild.Image; grossBild.Image = null; alt.Dispose(); }
             if (!da)
             {
@@ -730,6 +798,8 @@ namespace DruckManager
                     bib.SpeichereEinst();
                     bib.UeberwachungAn();
                     bib.BibliothekBeobachten();
+                    try { lager.FotosBeobachten(); } catch (Exception) { }
+                    filamentAnsicht.Aktualisieren();
                     bildIndex.Clear(); bildAngefragt.Clear(); vorschauen.Clear(); vorschauen.Add(LeerBild());
                     var t = new System.Threading.Thread(() => { bib.Abgleichen(); bib.Speichern(); BeginInvokeSicher(Aktualisieren); bib.Anstossen(); });
                     t.IsBackground = true; t.Start();
@@ -816,6 +886,7 @@ namespace DruckManager
             tray.Visible = false;
             bib.UeberwachungAus(); bib.Stoppen();
             try { bib.Speichern(); } catch (Exception) { }
+            try { lager.Speichern(); } catch (Exception) { }
             base.OnFormClosing(e);
         }
     }

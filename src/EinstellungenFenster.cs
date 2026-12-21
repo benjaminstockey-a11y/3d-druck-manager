@@ -8,7 +8,7 @@ namespace DruckManager
     public class EinstellungenFenster : Form
     {
         readonly Bibliothek bib;
-        TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere;
+        TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere, tFotos, tGoogle;
         CheckBox cUeb, cAuto, cTest, cVirt;
         NumericUpDown nFil, nStrom, nWatt, nFehl, nVersch, nArbeit, nLohn, nAuf, nMin, nRund;
 
@@ -20,7 +20,7 @@ namespace DruckManager
             BackColor = Design.Flaeche; ForeColor = Design.Text;
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            Width = 720; Height = 830;
+            Width = 720; Height = 960;
             var st = b.Einst;
             int y = 14;
             Titel("Ordner", ref y);
@@ -45,6 +45,13 @@ namespace DruckManager
 
             cVirt = new CheckBox { Left = 200, Top = y, Width = 480, Text = "Preise automatisch im Hintergrund mit dem Slicer berechnen", Checked = !st.VirtuellAus };
             Controls.Add(cVirt); y += 30;
+
+            Titel("Filament-Fotos", ref y);
+            tFotos = Pfad("Ordner für Etikett-Fotos:", string.IsNullOrWhiteSpace(st.FotoOrdner) ? Lager.StandardFotoOrdner : st.FotoOrdner, true, ref y);
+            Controls.Add(new Label { Text = "Google-Vision-Schlüssel:", Left = 14, Top = y + 3, Width = 185 });
+            tGoogle = new TextBox { Left = 200, Top = y, Width = 476, Text = st.GoogleVisionKey ?? "", UseSystemPasswordChar = true };
+            Controls.Add(tGoogle); y += 32;
+            Hinweis("Leer lassen = Windows-Texterkennung (kostenlos, offline). Mit Schlüssel liest Google Cloud Vision das Etikett (1000 Fotos/Monat gratis).", ref y);
 
             Titel("Preise", ref y);
             int y0 = y;
@@ -77,6 +84,8 @@ namespace DruckManager
             Design.Knopf(ok, true); Design.Knopf(ab, false); Design.Knopf(bUpd, false);
             Controls.Add(ok); Controls.Add(ab); AcceptButton = ok; CancelButton = ab;
             Height = y + 90;
+            int maxH = Screen.FromPoint(Cursor.Position).WorkingArea.Height - 20;
+            if (Height > maxH) { Height = maxH; AutoScroll = true; }
         }
 
         void Titel(string t, ref int y)
@@ -138,6 +147,8 @@ namespace DruckManager
             st.Mindestpreis = (double)nMin.Value; st.Runden = (double)nRund.Value;
             st.Testversionen = cTest.Checked;
             st.VirtuellAus = !cVirt.Checked;
+            st.FotoOrdner = tFotos.Text.Trim();
+            st.GoogleVisionKey = tGoogle.Text.Trim();
             try { Programm.Autostart = cAuto.Checked; } catch (Exception) { }
         }
     }
