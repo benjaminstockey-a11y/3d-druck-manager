@@ -21,6 +21,8 @@ namespace DruckManager
         [DisplayName("Hersteller")] public string Hersteller { get; set; }
         [DisplayName("Material")] public string Material { get; set; }
         [DisplayName("Farbe")] public string Farbe { get; set; }
+        [DisplayName("Düse °C")] public string Duese { get; set; }
+        [DisplayName("Bett °C")] public string Bett { get; set; }
         [DisplayName("Volle")] public int Voll { get; set; }
         [DisplayName("Rest (g)")] public double Angebrochen { get; set; }
         [DisplayName("Rolle (g)")] public double Rollengewicht { get; set; }
@@ -29,7 +31,7 @@ namespace DruckManager
         [DisplayName("Shop-Link")] public string Link { get; set; }
         [DisplayName("Notiz")] public string Notiz { get; set; }
 
-        public Filament() { Hersteller = ""; Material = "PLA"; Farbe = ""; Rollengewicht = 1000; Mindest = 1; Link = ""; Notiz = ""; }
+        public Filament() { Hersteller = ""; Material = "PLA"; Farbe = ""; Duese = ""; Bett = ""; Rollengewicht = 1000; Mindest = 1; Link = ""; Notiz = ""; }
 
         [ScriptIgnore, DisplayName("Bestand")]
         public string Bestand { get { return Fmt.Gramm(Voll * Rollengewicht + Angebrochen); } }
@@ -195,13 +197,30 @@ namespace DruckManager
         // erkannten Etikett-Text auswerten und als Sorte eintragen (Bestand +1)
         public string TextEintragen(string text, bool hinzufuegen, out Filament sorte)
         {
-            sorte = null;
+            bool neu; return TextEintragen(text, hinzufuegen, out sorte, out neu);
+        }
+
+        // eine eben eingetragene Rolle wieder zuruecknehmen (z. B. weil das naechste Foto dieselbe Spule zeigt)
+        public void Zuruecknehmen(Filament f, bool warNeu)
+        {
+            if (f == null) return;
+            Ui(() =>
+            {
+                if (warNeu && f.Voll <= 1) Filamente.Remove(f);
+                else { if (f.Voll > 0) f.Voll--; int i = Filamente.IndexOf(f); if (i >= 0) Filamente.ResetItem(i); }
+            });
+            Speichern();
+        }
+
+        public string TextEintragen(string text, bool hinzufuegen, out Filament sorte, out bool neu)
+        {
+            sorte = null; neu = false;
             if (string.IsNullOrWhiteSpace(text)) return "Auf dem Foto wurde kein Text erkannt – bitte das Etikett gerade und scharf fotografieren.";
             var erk = Etikett.Auswerten(text);
             lock (Filamente)
             {
                 sorte = Filamente.FirstOrDefault(f => Gleich(f.Hersteller, erk.Hersteller) && Gleich(f.Material, erk.Material) && Gleich(f.Farbe, erk.Farbe));
-                bool neu = sorte == null;
+                neu = sorte == null;
                 if (neu)
                 {
                     sorte = new Filament { Hersteller = erk.Hersteller ?? "?", Material = erk.Material ?? "?", Farbe = erk.Farbe ?? "?", Rollengewicht = erk.Gewicht > 0 ? erk.Gewicht : 1000 };
@@ -209,6 +228,9 @@ namespace DruckManager
                         sorte.Notiz = "Bitte prüfen – erkannter Text: " + Regex.Replace(text, @"\s+", " ").Trim();
                     if (sorte.Notiz.Length > 300) sorte.Notiz = sorte.Notiz.Substring(0, 300) + " …";
                 }
+                // Temperaturen vom Etikett uebernehmen, wenn die Sorte noch keine hat
+                if (erk.Duese != null && string.IsNullOrWhiteSpace(sorte.Duese)) sorte.Duese = erk.Duese;
+                if (erk.Bett != null && string.IsNullOrWhiteSpace(sorte.Bett)) sorte.Bett = erk.Bett;
                 if (hinzufuegen) sorte.Voll++;
                 var s = sorte;
                 Ui(() => { if (!Filamente.Contains(s)) Filamente.Add(s); else Filamente.ResetItem(Filamente.IndexOf(s)); });
@@ -343,10 +365,50 @@ foreach ($l in $r.Lines) { [Console]::WriteLine($l.Text) }
     }
 
     // ------------------------------------------------------------------ Etikett-Text auswerten
-    public class EtikettErgebnis { public string Hersteller, Material, Farbe; public double Gewicht; }
+    public class EtikettErgebnis
+    {
+        public string Hersteller, Material, Farbe, Duese, Bett; public double Gewicht;
+        public bool Vollstaendig { get { return Hersteller != null && Material != null && Farbe != null; } }
+        // zwei Fotos widersprechen sich, wenn ein Wert auf beiden erkannt wurde und verschieden ist
+        public bool PasstZu(EtikettErgebnis o)
+        {
+            Func<string, string, bool> ok = (x, y) => x == null || y == null || string.Equals(x, y, StringComparison.OrdinalIgnoreCase);
+            return ok(Hersteller, o.Hersteller) && ok(Material, o.Material) && ok(Farbe, o.Farbe) && (Gewicht <= 0 || o.Gewicht <= 0 || Math.Abs(Gewicht - o.Gewicht) < 1);
+        }
+    }
 
     public static class Etikett
     {
+        // Druck- und Betttemperatur: „190-230 °C“ (Duese) und „55-65 °C“ (Bett), auch mit Beschriftung (Nozzle/Bed/Düse/Bett)
+        static void Temperaturen(string text, EtikettErgebnis r)
+        {
+            string t = text.Replace('\r', ' ');
+            var werte = new List<int[]>();
+            foreach (Match m in Regex.Matches(t, @"(?<![\d.,])(\d{2,3})\s*(?:°\s*C|℃|ºC)?\s*(?:-|–|~|bis|to)\s*(\d{2,3})\s*(?:°\s*[CcС]|℃|ºC)|(?<![\d.,])(\d{2,3})\s*(?:°\s*[CcС]|℃|ºC)"))
+            {
+                int a, b;
+                if (m.Groups[1].Success) { a = int.Parse(m.Groups[1].Value); b = int.Parse(m.Groups[2].Value); }
+                else { a = b = int.Parse(m.Groups[3].Value); }
+                if (a > b) { int x = a; a = b; b = x; }
+                werte.Add(new[] { a, b, m.Index });
+            }
+            // beschriftete Angaben ohne °C: „Nozzle: 200-220“, „Bed 60“
+            foreach (Match m in Regex.Matches(t, @"(?i)(nozzle|print(?:ing)?\s*temp\w*|extru\w*|düse|duese|drucktemp\w*|hot\s*end|bed|hot\s*bed|heat\w*\s*bed|plate|bett|platte)\D{0,12}?(\d{2,3})(?:\s*(?:-|–|~)\s*(\d{2,3}))?"))
+            {
+                int a = int.Parse(m.Groups[2].Value), b = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : a;
+                if (a > b) { int x = a; a = b; b = x; }
+                bool bett = Regex.IsMatch(m.Groups[1].Value, "(?i)bed|plate|bett|platte");
+                if (bett && r.Bett == null && b <= 130 && a >= 20) r.Bett = Bereich(a, b);
+                if (!bett && r.Duese == null && a >= 150 && b <= 350) r.Duese = Bereich(a, b);
+            }
+            foreach (var w in werte)
+            {
+                if (r.Duese == null && w[0] >= 150 && w[1] <= 350) r.Duese = Bereich(w[0], w[1]);
+                else if (r.Bett == null && w[0] >= 20 && w[1] <= 130) r.Bett = Bereich(w[0], w[1]);
+            }
+        }
+        static string Bereich(int a, int b) { return a == b ? a.ToString() : a + "–" + b; }
+
         static readonly string[] Hersteller = {
             "Anycubic", "Bambu Lab", "Bambu", "Sunlu", "eSun", "Elegoo", "Polymaker", "PolyTerra", "PolyLite", "Prusament", "Geeetech", "Jayo", "Eryone",
             "Kingroon", "Creality", "Hyper", "Overture", "Amazon Basics", "Extrudr", "Das Filament", "Fiberlogy", "Fillamentum", "3DJake", "Azurefilm",
@@ -377,6 +439,7 @@ foreach ($l in $r.Lines) { [Console]::WriteLine($l.Text) }
             string bereich = cm.Success ? cm.Groups[2].Value : t;
             foreach (var f in Farben) if (Regex.IsMatch(bereich, f[1])) { r.Farbe = f[0]; break; }
             if (r.Farbe == null && cm.Success) foreach (var f in Farben) if (Regex.IsMatch(t, f[1])) { r.Farbe = f[0]; break; }
+            Temperaturen(text, r);
             // Gewicht: 1KG, 1 kg, 250g, 0.5KG
             foreach (Match g in Regex.Matches(t, @"(\d+(?:[.,]\d+)?)\s*(KG|G)\b"))
             {

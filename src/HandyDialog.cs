@@ -19,6 +19,8 @@ namespace DruckManager
         int gelesen;
         bool holt;
         DateTime bis;
+        // letzte Spule dieser Sitzung: fehlt etwas, wird das naechste passende Foto (z. B. andere Seite des Etiketts) dazugenommen
+        Filament offen; string offenText = ""; bool offenNeu; DateTime offenZeit;
 
         public HandyDialog(Lager l)
         {
@@ -34,7 +36,7 @@ namespace DruckManager
             var hinweis = new Label
             {
                 Left = 340, Top = 50, Width = 360, Height = 96, ForeColor = Design.Leise,
-                Text = "Dann das Etikett der Spule fotografieren – gerade, scharf und ohne Spiegelung. Google liest Hersteller, Material, Farbe und Gewicht, die Rolle wird sofort im Bestand eingetragen.\nMehrere Spulen nacheinander gehen mit demselben QR-Code (30 Minuten gültig)."
+                Text = "Dann das Etikett der Spule fotografieren – gerade, scharf und ohne Spiegelung. Google liest Hersteller, Material, Farbe und Gewicht, die Rolle wird sofort im Bestand eingetragen.\nMehrere Spulen nacheinander gehen mit demselben QR-Code (30 Minuten gültig). Fotos von verschiedenen Seiten derselben Spule werden zusammengeführt."
             };
             status = new Label { Left = 340, Top = 150, Width = 360, Height = 22, Font = Design.Fett(9.5f), ForeColor = Design.Akzent, Text = "QR-Code wird erstellt …" };
             var lt = new Label { Left = 340, Top = 178, Width = 360, Height = 20, Text = "ERKANNT", Font = Design.Fett(8.5f), ForeColor = Design.Leise };
@@ -80,6 +82,30 @@ namespace DruckManager
             t.IsBackground = true; t.Start();
         }
 
+        // laeuft im Hintergrund-Thread (nacheinander, nie gleichzeitig)
+        string Eintragen(string text)
+        {
+            var erk = Etikett.Auswerten(text);
+            if (offen != null && (DateTime.Now - offenZeit).TotalMinutes < 3)
+            {
+                var alt = Etikett.Auswerten(offenText);
+                if ((!alt.Vollstaendig || !erk.Vollstaendig) && alt.PasstZu(erk))
+                {
+                    // dieselbe Spule: vorige Eintragung zuruecknehmen und beide Fotos zusammen auswerten
+                    lager.Zuruecknehmen(offen, offenNeu);
+                    string kombi = offenText + "\n" + text;
+                    Filament s2; bool neu2;
+                    string m2 = lager.TextEintragen(kombi, true, out s2, out neu2);
+                    offen = s2; offenText = kombi; offenNeu = neu2; offenZeit = DateTime.Now;
+                    return "↳ zusammengeführt (gleiche Spule): " + m2;
+                }
+            }
+            Filament s; bool neu;
+            string m = lager.TextEintragen(text, true, out s, out neu);
+            offen = s; offenText = text; offenNeu = neu; offenZeit = DateTime.Now;
+            return m;
+        }
+
         void Abholen()
         {
             if (holt || token == null) return;
@@ -95,8 +121,7 @@ namespace DruckManager
                     var texte = r["texte"] as object[] ?? new object[0];
                     foreach (var o in texte)
                     {
-                        Filament sorte;
-                        meldungen.Add(lager.TextEintragen(o as string ?? "", true, out sorte));
+                        meldungen.Add(Eintragen(o as string ?? ""));
                         neuGelesen++;
                     }
                 }
@@ -107,7 +132,7 @@ namespace DruckManager
                     {
                         holt = false; gelesen = neuGelesen;
                         foreach (string m in meldungen) liste.Items.Insert(0, DateTime.Now.ToString("HH:mm") + "  " + m);
-                        if (meldungen.Count > 0) { status.ForeColor = Design.Gruen; status.Text = "✓ " + gelesen + " Spule(n) eingetragen – weitere fotografieren oder „Fertig“"; }
+                        if (meldungen.Count > 0) { status.ForeColor = Design.Gruen; status.Text = "✓ " + gelesen + " Foto(s) verarbeitet – weitere fotografieren oder „Fertig“"; }
                         if (abgelaufen) { timer.Stop(); status.ForeColor = Design.Orange; status.Text = "Der QR-Code ist abgelaufen – Fenster schließen und neu öffnen."; }
                         else if (fehler != null && meldungen.Count == 0) { status.ForeColor = Design.Orange; status.Text = "Verbindung: " + fehler; }
                     }));
