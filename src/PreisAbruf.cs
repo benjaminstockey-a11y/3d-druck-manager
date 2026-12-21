@@ -71,7 +71,7 @@ namespace DruckManager
                         if (h.Contains("amazon.") && !sh.Name.Equals("Amazon", StringComparison.OrdinalIgnoreCase)) sh.Name = "Amazon";
                     }
                     // doppelte Eintraege (gleiche Adresse) entfernen
-                    shops = shops.GroupBy(sh => (sh.Url ?? "").Trim().ToLowerInvariant()).Select(g => g.First()).ToList();
+                    shops = shops.GroupBy(sh => (sh.Url ?? "").Trim().ToLowerInvariant()).Select(gr => gr.First()).ToList();
                     if (t != null)
                     {
                         var a = shops.FirstOrDefault(s => Host(s.Url).Contains("anycubic"));
