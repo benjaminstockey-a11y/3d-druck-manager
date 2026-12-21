@@ -63,13 +63,22 @@ namespace DruckManager
                 lager.UiAufrufSicher(() =>
                 {
                     var shops = ShopLinks.Lesen(f.Link);
+                    // nach Internetadresse (Host) unterscheiden – im Amazon-Suchlink steht ja auch "Anycubic"
+                    foreach (var sh in shops)
+                    {
+                        string h = Host(sh.Url);
+                        if (h.Contains("anycubic") && !sh.Name.Equals("Anycubic", StringComparison.OrdinalIgnoreCase)) sh.Name = "Anycubic";
+                        if (h.Contains("amazon.") && !sh.Name.Equals("Amazon", StringComparison.OrdinalIgnoreCase)) sh.Name = "Amazon";
+                    }
+                    // doppelte Eintraege (gleiche Adresse) entfernen
+                    shops = shops.GroupBy(sh => (sh.Url ?? "").Trim().ToLowerInvariant()).Select(g => g.First()).ToList();
                     if (t != null)
                     {
-                        var a = shops.FirstOrDefault(s => (s.Url ?? "").IndexOf("anycubic", StringComparison.OrdinalIgnoreCase) >= 0 || s.Name.Equals("Anycubic", StringComparison.OrdinalIgnoreCase));
+                        var a = shops.FirstOrDefault(s => Host(s.Url).Contains("anycubic"));
                         if (a == null) { a = new ShopLinks.Shop { Name = "Anycubic" }; shops.Insert(0, a); }
                         a.Url = t.Url; a.Preis = t.Preis;
                     }
-                    if (amazon != null && !shops.Any(s => (s.Url ?? "").IndexOf("amazon.", StringComparison.OrdinalIgnoreCase) >= 0))
+                    if (amazon != null && !shops.Any(s => Host(s.Url).Contains("amazon.")))
                         shops.Add(new ShopLinks.Shop { Name = "Amazon", Url = amazon });
                     f.Link = ShopLinks.Schreiben(shops);
                     double g = ShopLinks.Guenstigster(f.Link);
@@ -88,6 +97,11 @@ namespace DruckManager
                 lager.Speichern();
                 lager.Melden("Shops und Preise aktualisiert: " + geprueft + (geprueft == 1 ? " Sorte" : " Sorten") + (mitPreis > 0 ? ", " + mitPreis + " mit Anycubic-Preis" : "") + (fehler != null ? " – Anycubic-Shop nicht erreichbar: " + fehler : ""));
             });
+        }
+
+        static string Host(string url)
+        {
+            try { return new Uri((url ?? "").Trim()).Host.ToLowerInvariant(); } catch (Exception) { return ""; }
         }
 
         static string AmazonLink(Filament f)
