@@ -25,7 +25,16 @@ namespace DruckManager
         [DisplayName("Bett °C")] public string Bett { get; set; }
         [DisplayName("Volle")] public int Voll { get; set; }
         [DisplayName("Rest (g)")] public double Angebrochen { get; set; }
-        [DisplayName("Rolle (g)")] public double Rollengewicht { get; set; }
+        // Angebrochene Rolle auf die Waage legen und hier das Gewicht MIT Spule eintragen:
+        // der Rest wird dann automatisch = gewogen − leere Rolle
+        [ScriptIgnore, DisplayName("Gewogen (g)")]
+        public double Gewogen
+        {
+            get { return Angebrochen > 0 ? Angebrochen + Math.Max(0, Leerspule) : 0; }
+            set { Angebrochen = Math.Max(0, Math.Round(value - Math.Max(0, Leerspule))); }
+        }
+        [DisplayName("Leere Rolle (g)")] public double Leerspule { get; set; }
+        [DisplayName("Inhalt (g)")] public double Rollengewicht { get; set; }
         [DisplayName("Min.")] public int Mindest { get; set; }
         [DisplayName("€/Rolle")] public double Preis { get; set; }
         [DisplayName("Shop-Link")] public string Link { get; set; }

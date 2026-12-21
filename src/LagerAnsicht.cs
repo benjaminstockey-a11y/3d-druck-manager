@@ -66,6 +66,9 @@ namespace DruckManager
                     a.FormattingApplied = true;
                     a.CellStyle.ForeColor = Design.Akzent;
                 }
+                string sp = tabelle.Columns[a.ColumnIndex].DataPropertyName;
+                if ((sp == "Gewogen" || sp == "Leerspule") && a.Value is double && (double)a.Value <= 0)
+                { a.Value = ""; a.FormattingApplied = true; }
             };
             tabelle.CellDoubleClick += (s, a) =>
             {
@@ -82,7 +85,22 @@ namespace DruckManager
                 if (tabelle.CurrentCell == null || tabelle.Columns[tabelle.CurrentCell.ColumnIndex].DataPropertyName != "Link") return;
                 if (a.KeyCode == Keys.F2 || a.KeyCode == Keys.Enter) { a.Handled = true; ShopsBearbeiten(); }
             };
-            tabelle.CellEndEdit += (s, a) => { lager.Speichern(); Aktualisieren(); };
+            tabelle.CellParsing += (s, a) =>
+            {
+                // leere Zahlenfelder (z. B. "Gewogen") = 0 statt Fehlermeldung
+                if (a.DesiredType == typeof(double) && (a.Value == null || Convert.ToString(a.Value).Trim().Length == 0))
+                { a.Value = 0.0; a.ParsingApplied = true; }
+            };
+            tabelle.CellEndEdit += (s, a) =>
+            {
+                lager.Speichern(); Aktualisieren();
+                if (a.ColumnIndex >= 0 && tabelle.Columns[a.ColumnIndex].DataPropertyName == "Gewogen")
+                {
+                    var f = tabelle.Rows[a.RowIndex].DataBoundItem as Filament;
+                    if (f != null && f.Leerspule <= 0 && f.Angebrochen > 0)
+                        MessageBox.Show(this, "Für diese Sorte ist noch kein Gewicht der leeren Rolle eingetragen – der Rest wurde deshalb inklusive Spule berechnet.\n\nBitte unter „Leere Rolle (g)“ das Spulengewicht eintragen.", "3D-Druck-Manager");
+                }
+            };
             tabelle.DataError += (s, a) => { a.ThrowException = false; MessageBox.Show(this, "Bitte eine gültige Zahl eingeben.", "3D-Druck-Manager"); };
 
             var rahmen = new Panel { Dock = DockStyle.Fill, BackColor = Design.Rand, Padding = new Padding(1) };
@@ -107,7 +125,11 @@ namespace DruckManager
                 if (c.ValueType == typeof(double) || c.ValueType == typeof(int)) { c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight; c.FillWeight = 55; }
                 if (c.DataPropertyName == "Preis") c.DefaultCellStyle.Format = "0.00";
                 if (c.DataPropertyName == "Notiz" || c.DataPropertyName == "Link") c.FillWeight = 120;
-                if (c.DataPropertyName == "Link") { c.ReadOnly = true; c.HeaderText = "Shops"; c.ToolTipText = "Klicken = Shop öffnen · F2 = Shops bearbeiten"; }
+                if (c.DataPropertyName == "Link") { c.ReadOnly = true; c.HeaderText = "Shops"; c.FillWeight = 170; c.ToolTipText = "Klicken = Shop öffnen · F2 = Shops und Preise bearbeiten · ★ = günstigster"; }
+                if (c.DataPropertyName == "Notiz") c.FillWeight = 90;
+                if (c.DataPropertyName == "Gewogen") { c.DefaultCellStyle.BackColor = Design.AkzentHell; c.ToolTipText = "Angebrochene Rolle wiegen und das Gewicht MIT Spule eintragen – der Rest wird automatisch berechnet (Gewogen − Leere Rolle)."; }
+                if (c.DataPropertyName == "Leerspule") c.ToolTipText = "Gewicht der leeren Spule in Gramm (einmal eine leere Rolle wiegen).";
+                if (c.DataPropertyName == "Angebrochen") c.ToolTipText = "Filament auf der angebrochenen Rolle (ohne Spule).";
             }
         }
 
@@ -136,7 +158,7 @@ namespace DruckManager
             foreach (var sh in l)
             {
                 var x = sh;
-                m.Items.Add("🛒  " + x.Name.Replace("&", "&&") + " öffnen", null, (s, a) => ShopLinks.Oeffnen(this, x));
+                m.Items.Add("🛒  " + x.Name.Replace("&", "&&") + " öffnen" + (x.Preis > 0 ? "   (" + Fmt.Eur(x.Preis) + ")" : ""), null, (s, a) => ShopLinks.Oeffnen(this, x));
             }
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add("Shops bearbeiten …", null, (s, a) => ShopsBearbeiten());
@@ -261,7 +283,7 @@ namespace DruckManager
 
         protected override string LinkDerAuswahl() { var f = Auswahl<Filament>(); return f == null ? null : (f.Link ?? ""); }
         protected override string NameDerAuswahl() { var f = Auswahl<Filament>(); return f == null ? null : f.Name; }
-        protected override void LinkSetzen(string w) { var f = Auswahl<Filament>(); if (f != null) { f.Link = w; Neu(lager.Filamente, f); } }
+        protected override void LinkSetzen(string w) { var f = Auswahl<Filament>(); if (f != null) { f.Link = w; double g = ShopLinks.Guenstigster(w); if (g > 0) f.Preis = g; Neu(lager.Filamente, f); } }
     }
 
     // ------------------------------------------------------------------ Ersatzteile & Zubehoer
@@ -351,6 +373,6 @@ namespace DruckManager
 
         protected override string LinkDerAuswahl() { var t = Auswahl<Teil>(); return t == null ? null : (t.Link ?? ""); }
         protected override string NameDerAuswahl() { var t = Auswahl<Teil>(); return t == null ? null : t.Name; }
-        protected override void LinkSetzen(string w) { var t = Auswahl<Teil>(); if (t != null) { t.Link = w; Neu(lager.Teile, t); } }
+        protected override void LinkSetzen(string w) { var t = Auswahl<Teil>(); if (t != null) { t.Link = w; double g = ShopLinks.Guenstigster(w); if (g > 0) t.Preis = g; Neu(lager.Teile, t); } }
     }
 }

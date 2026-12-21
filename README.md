@@ -9,7 +9,7 @@ Windows-Programm für die eigene 3D-Druck-Sammlung (Anycubic Kobra X, Anycubic S
 - Gewicht/Druckzeit (vom Slicer oder geschätzt), Kosten und Verkaufspreis (Arbeitszeit auf alle Teile eines Drucks verteilt)
 - öffnet Dateien im Slicer – auf Wunsch als 3MF mit Kobra-X-Vorlage und Profil (Standard, Fein, Stabil, Schnell, Stützen)
 
-- Filament-Lager: Sorten mit vollen Rollen, Restgewicht, Mindestbestand, Preis, mehrere Shops je Sorte (in der Liste nur der Name, Adresse dahinter); „Gedruckt – Filament abziehen“; Etikett-Fotos per QR-Code vom Handy (eigener Google-Server in `server/Code.gs`, Handy-Seite in `docs/handy`, Google-Texterkennung über Drive) oder aus einem Ordner (Windows-Texterkennung)
+- Filament-Lager: Sorten mit vollen Rollen, Restgewicht, Mindestbestand, Preis, mehrere Shops je Sorte mit Preis (in der Liste nur Name und Preis, ★ = günstigster, Adresse dahinter), Gewicht der leeren Rolle + „Gewogen“ zum Ermitteln des Rests; „Gedruckt – Filament abziehen“; Etikett-Fotos per QR-Code vom Handy (eigener Google-Server in `server/Code.gs`, Handy-Seite in `docs/handy`, Google-Texterkennung über Drive) oder aus einem Ordner (Windows-Texterkennung)
 - Ersatzteile & Zubehör (Kobra X, Kobra 3 V2, Zubehör) mit Anzahl, Mindestbestand, Preis, Shop-Link
 
 ## Aufbau

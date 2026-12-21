@@ -2,16 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
 
 namespace DruckManager
 {
-    // Mehrere Shops pro Zeile. Gespeichert im Feld "Link" als Zeilen "Name|https://…".
+    // Mehrere Shops pro Zeile. Gespeichert im Feld "Link" als Zeilen "Name|https://…|Preis" (Preis optional).
     // Ein alter Eintrag, der nur aus einer Adresse besteht, bekommt automatisch einen Namen.
     public static class ShopLinks
     {
-        public class Shop { public string Name; public string Url; }
+        public class Shop { public string Name; public string Url; public double Preis; }
 
         public static List<Shop> Lesen(string feld)
         {
@@ -22,9 +23,16 @@ namespace DruckManager
                 int i = z.IndexOf('|');
                 string name = i >= 0 ? z.Substring(0, i).Trim() : "";
                 string url = i >= 0 ? z.Substring(i + 1).Trim() : z;
+                double preis = 0;
+                int j = url.LastIndexOf('|');
+                if (j >= 0)
+                {
+                    double.TryParse(url.Substring(j + 1).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out preis);
+                    url = url.Substring(0, j).Trim();
+                }
                 if (url.Length == 0) continue;
                 if (name.Length == 0) name = NameAus(url);
-                l.Add(new Shop { Name = name, Url = url });
+                l.Add(new Shop { Name = name, Url = url, Preis = Math.Max(0, preis) });
             }
             return l;
         }
@@ -32,11 +40,31 @@ namespace DruckManager
         public static string Schreiben(IEnumerable<Shop> l)
         {
             return string.Join("\n", l.Where(s => s.Url != null && s.Url.Trim().Length > 0)
-                .Select(s => ((s.Name ?? "").Trim().Length > 0 ? s.Name.Trim().Replace("|", "/") : NameAus(s.Url)) + "|" + s.Url.Trim()));
+                .Select(s => ((s.Name ?? "").Trim().Length > 0 ? s.Name.Trim().Replace("|", "/") : NameAus(s.Url)) + "|" + s.Url.Trim().Replace("|", "%7C") +
+                    (s.Preis > 0 ? "|" + s.Preis.ToString("0.00", CultureInfo.InvariantCulture) : "")));
         }
 
+        // guenstigster bekannter Preis, 0 = keiner eingetragen
+        public static double Guenstigster(string feld)
+        {
+            var p = Lesen(feld).Where(s => s.Preis > 0).Select(s => s.Preis).ToList();
+            return p.Count > 0 ? p.Min() : 0;
+        }
+
+        static string Euro(double v) { return v.ToString("0.00", CultureInfo.GetCultureInfo("de-DE")) + " €"; }
+
         // Was in der Tabelle steht: nur die Namen
-        public static string Anzeige(string feld) { return string.Join(" · ", Lesen(feld).Select(s => s.Name)); }
+        // mit Preis, der guenstigste bekommt einen Stern (nur wenn mehrere Preise da sind)
+        public static string Anzeige(string feld)
+        {
+            var l = Lesen(feld);
+            double min = Guenstigster(feld);
+            int mitPreis = l.Count(s => s.Preis > 0);
+            return string.Join("  ·  ", l.Select(s =>
+                (mitPreis > 1 && s.Preis > 0 && s.Preis == min ? "★ " : "") + s.Name + (s.Preis > 0 ? " " + Euro(s.Preis) : "")));
+        }
+
+        public static bool HatMehrerePreise(string feld) { return Lesen(feld).Count(s => s.Preis > 0) > 1; }
 
         public static string NameAus(string url)
         {
@@ -50,6 +78,16 @@ namespace DruckManager
             int p = h.IndexOf('.');
             string n = p > 0 ? h.Substring(0, p) : h;
             return n.Length > 0 ? char.ToUpper(n[0]) + n.Substring(1) : "Shop";
+        }
+
+        // "18,99", "18.99", "18,99 €" -> 18.99
+        public static double PreisLesen(string t)
+        {
+            t = (t ?? "").Replace("€", "").Replace("EUR", "").Trim();
+            if (t.Length == 0) return 0;
+            if (t.Contains(",") && t.Contains(".")) t = t.Replace(".", "");
+            t = t.Replace(",", ".");
+            double v; return double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v > 0 ? Math.Round(v, 2) : 0;
         }
 
         public static bool GueltigeAdresse(string url)
@@ -71,11 +109,11 @@ namespace DruckManager
             using (var f = new Form())
             {
                 f.Text = "Shops – " + titel; f.Font = Design.Schrift(9.5f); f.BackColor = Design.Grund;
-                f.StartPosition = FormStartPosition.CenterParent; f.Size = new Size(760, 380); f.MinimumSize = new Size(520, 260);
+                f.StartPosition = FormStartPosition.CenterParent; f.Size = new Size(860, 380); f.MinimumSize = new Size(520, 260);
                 f.ShowInTaskbar = false; f.MinimizeBox = false; f.MaximizeBox = false;
 
                 var hinweis = new Label { Dock = DockStyle.Top, Height = 44, Padding = new Padding(12, 10, 12, 0), ForeColor = Design.Leise, UseMnemonic = false,
-                    Text = "Name und Internetadresse eintragen. In der Liste steht nur der Name, die Adresse wird dahinter gespeichert.\nName leer lassen = wird aus der Adresse erkannt (z. B. Amazon, Anycubic)." };
+                    Text = "Name, Internetadresse und Preis eintragen. In der Liste stehen nur Name und Preis, die Adresse wird dahinter gespeichert.\nDer günstigste Preis wird automatisch als €-Preis übernommen. Name leer lassen = wird aus der Adresse erkannt." };
                 var g = new DataGridView
                 {
                     Dock = DockStyle.Fill, BackgroundColor = Design.Flaeche, BorderStyle = BorderStyle.None, RowHeadersVisible = false,
@@ -85,7 +123,9 @@ namespace DruckManager
                 g.RowTemplate.Height = 30;
                 g.Columns.Add(new DataGridViewTextBoxColumn { Name = "n", HeaderText = "Name", FillWeight = 30 });
                 g.Columns.Add(new DataGridViewTextBoxColumn { Name = "u", HeaderText = "Internetadresse (https://…)", FillWeight = 100 });
-                foreach (var s in Lesen(feld)) g.Rows.Add(s.Name, s.Url);
+                g.Columns.Add(new DataGridViewTextBoxColumn { Name = "p", HeaderText = "Preis (€)", FillWeight = 22 });
+                g.Columns[2].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+                foreach (var s in Lesen(feld)) g.Rows.Add(s.Name, s.Url, s.Preis > 0 ? s.Preis.ToString("0.00", CultureInfo.GetCultureInfo("de-DE")) : "");
                 g.CellEndEdit += (s, a) =>
                 {
                     var r = g.Rows[a.RowIndex]; if (r.IsNewRow) return;
@@ -115,7 +155,7 @@ namespace DruckManager
                     string n = Convert.ToString(r.Cells[0].Value ?? "").Trim(), u = Convert.ToString(r.Cells[1].Value ?? "").Trim();
                     if (u.Length == 0) continue;
                     if (!GueltigeAdresse(u)) u = "https://" + u;
-                    l.Add(new Shop { Name = n, Url = u });
+                    l.Add(new Shop { Name = n, Url = u, Preis = PreisLesen(Convert.ToString(r.Cells[2].Value ?? "")) });
                 }
                 return Schreiben(l);
             }
