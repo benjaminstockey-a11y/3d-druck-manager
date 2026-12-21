@@ -22,7 +22,7 @@ namespace DruckManager
         static readonly Color Orange = Design.Orange;
         ToolStripLabel preisStatus; ToolStripButton bMax;
         Lager lager; FilamentAnsicht filamentAnsicht; TeileAnsicht teileAnsicht; Control modellAnsicht;
-        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; ToolStripLabel sortLabel; Button bGedruckt;
+        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; WarteschlangeAnsicht warteAnsicht; HistorieAnsicht histAnsicht; WartungAnsicht wartAnsicht; Button bWarte; ToolStripLabel sortLabel; Button bGedruckt;
 
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
@@ -186,6 +186,9 @@ namespace DruckManager
             menue("▦   Modelle", (s, a) => Ansicht(0));
             menue("◐   Filament", (s, a) => Ansicht(1));
             menue("⚙   Ersatzteile && Zubehör", (s, a) => Ansicht(2));
+            menue("📋   Druck-Warteschlange", (s, a) => Ansicht(4));
+            menue("📈   Historie && Statistik", (s, a) => Ansicht(5));
+            menue("🛠   Wartung", (s, a) => Ansicht(6));
             burger.DropDownItems.Add(new ToolStripSeparator());
             menue("⟳   Downloads prüfen", (s, a) => DownloadsPruefen());
             menue("📁   Sammlung im Explorer öffnen", (s, a) => SammlungOeffnen());
@@ -248,6 +251,8 @@ namespace DruckManager
             lm.Items.Add("In anderes Projekt verschieben …", null, (s, a) => Verschieben());
             lm.Items.Add("Neues Projekt aus Auswahl …", null, (s, a) => NeuesProjekt());
             lm.Items.Add(new ToolStripSeparator());
+            lm.Items.Add("＋ Zur Druck-Warteschlange", null, (s, a) => ZurWarteschlange());
+            lm.Items.Add(new ToolStripSeparator());
             lm.Items.Add("Neu auswerten (Bild, Gewicht, Zeit)", null, (s, a) => { foreach (var e in Auswahl()) { bildIndexEntfernen(e); bib.NeuAuswerten(e); } });
             lm.Items.Add("Im Ordner zeigen", null, (s, a) => ImOrdner());
             liste.ContextMenuStrip = lm;
@@ -280,8 +285,18 @@ namespace DruckManager
             startAnsicht.Downloads.Click += (s, a) => DownloadsPruefen();
             startAnsicht.Sammlung.Click += (s, a) => SammlungOeffnen();
             startAnsicht.Einstellungen.Click += (s, a) => EinstellungenZeigen();
+            startAnsicht.Warteschlange.Click += (s, a) => Ansicht(4);
+            startAnsicht.Historie.Click += (s, a) => Ansicht(5);
+            startAnsicht.Wartung.Click += (s, a) => Ansicht(6);
+            warteAnsicht = new WarteschlangeAnsicht(lager, bib) { Visible = false };
+            warteAnsicht.ImSlicerOeffnen = l => { try { Slicer.Oeffne(bib.Einst, l.Select(x => bib.Pfad(x))); statusLabel.Text = l.Count + " Datei(en) im Slicer geöffnet"; } catch (Exception ex) { Fehler(ex); } };
+            warteAnsicht.Zeigen = e => Zeige(e);
+            warteAnsicht.Gedruckt = (e, n) => GedrucktDialog(e, n);
+            histAnsicht = new HistorieAnsicht(lager) { Visible = false };
+            wartAnsicht = new WartungAnsicht(lager) { Visible = false };
             var inhalt = new Panel { Dock = DockStyle.Fill };
             inhalt.Controls.Add(startAnsicht);
+            inhalt.Controls.Add(warteAnsicht); inhalt.Controls.Add(histAnsicht); inhalt.Controls.Add(wartAnsicht);
             inhalt.Controls.Add(splitLinks); inhalt.Controls.Add(filamentAnsicht); inhalt.Controls.Add(teileAnsicht);
             Controls.Add(inhalt);
             Controls.Add(leiste);
@@ -433,7 +448,8 @@ namespace DruckManager
             bVerschieben = Btn("In anderes Projekt verschieben …", 852, (s, a) => Verschieben(), false);
             bOrdner = Btn("Im Ordner zeigen", 890, (s, a) => ImOrdner(), false);
             bGedruckt = Btn("✓  Gedruckt – Filament abziehen …", 928, (s, a) => Gedruckt(), false);
-            lReicht = Lab(972, 9f, FontStyle.Regular, Color.Black, 64);
+            bWarte = Btn("＋  Zur Druck-Warteschlange", 966, (s, a) => ZurWarteschlange(), false);
+            lReicht = Lab(1010, 9f, FontStyle.Regular, Color.Black, 64);
             ZeigeDetails(null);
         }
         string vorschlagText = "";
@@ -479,13 +495,23 @@ namespace DruckManager
             startAnsicht.Filament.Info(lager.Filamente.Count + (lager.Filamente.Count == 1 ? " Sorte" : " Sorten") + " · " + Fmt.Gramm(g), fNach > 0 ? "⚠ " + fNach + " nachbestellen" : "");
             int tNach = 0; foreach (var t in lager.Teile) if (t.Nachbestellen > 0) tNach++;
             startAnsicht.Teile.Info(lager.Teile.Count + (lager.Teile.Count == 1 ? " Teil" : " Teile"), tNach > 0 ? "⚠ " + tNach + " nachbestellen" : "");
+            startAnsicht.Warteschlange.Info(lager.Warteschlange.Count > 0 ? lager.Warteschlange.Count + " vorgemerkt" : "", "");
+            var heute = DateTime.Now;
+            int imMonat = lager.Drucke.Count(d => d.Zeit.Year == heute.Year && d.Zeit.Month == heute.Month);
+            startAnsicht.Historie.Info(imMonat > 0 ? imMonat + " Drucke im Monat" : "", "");
+            int faellig = WartungAnsicht.Faellig(lager).Count;
+            startAnsicht.Wartung.Info("", faellig > 0 ? "⚠ " + faellig + " fällig" : "");
         }
 
         void Ansicht(int n)
         {
             modellAnsicht.Visible = n == 0; filamentAnsicht.Visible = n == 1; teileAnsicht.Visible = n == 2; startAnsicht.Visible = n == 3;
+            warteAnsicht.Visible = n == 4; histAnsicht.Visible = n == 5; wartAnsicht.Visible = n == 6;
             if (n == 3) StartZahlen();
-            if (seite != null) seite.Text = n == 0 ? "›  Modelle" : n == 1 ? "›  Filament" : n == 2 ? "›  Ersatzteile && Zubehör" : "";
+            if (n == 4) warteAnsicht.Aktualisieren();
+            if (n == 5) histAnsicht.Aktualisieren();
+            if (n == 6) wartAnsicht.Aktualisieren();
+            if (seite != null) seite.Text = n == 0 ? "›  Modelle" : n == 1 ? "›  Filament" : n == 2 ? "›  Ersatzteile && Zubehör" : n == 4 ? "›  Druck-Warteschlange" : n == 5 ? "›  Historie && Statistik" : n == 6 ? "›  Wartung" : "";
             navStart.Tag = n == 3 ? "aktiv" : null; navStart.ForeColor = n == 3 ? Color.White : Design.KopfLeise;
             var navs = new[] { navModelle, navFilament, navTeile };
             for (int i = 0; i < navs.Length; i++) { navs[i].Tag = i == n ? "aktiv" : null; navs[i].ForeColor = i == n ? Color.White : Design.KopfLeise; }
@@ -515,33 +541,65 @@ namespace DruckManager
         }
 
         // Druck fertig: Filamentverbrauch (Gewicht x Stueck) von einer Sorte abziehen
-        void Gedruckt()
+        void Gedruckt() { if (aktuell != null) GedrucktDialog(aktuell, (int)nStueck.Value); }
+
+        void ZurWarteschlange()
         {
-            var e = aktuell; if (e == null) return;
-            if (lager.Filamente.Count == 0) { MessageBox.Show(this, "Noch kein Filament angelegt – oben unter „Filament“ eine Sorte anlegen oder ein Etikett-Foto einlesen.", Text); return; }
-            double vorschlag = Math.Round(e.Gramm * (double)nStueck.Value);
-            using (var f = new Form { Text = "Gedruckt – Filament abziehen", Width = 480, Height = 230, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Font, BackColor = Design.Flaeche })
+            var l = Auswahl().ToList();
+            if (l.Count == 0 && aktuell != null) l.Add(aktuell);
+            if (l.Count == 0) return;
+            warteAnsicht.Hinzufuegen(l, l.Count == 1 ? (int)nStueck.Value : 1);
+            statusLabel.Text = (l.Count == 1 ? l[0].Name : l.Count + " Dateien") + " zur Druck-Warteschlange hinzugefügt (" + lager.Warteschlange.Count + " vorgemerkt)";
+        }
+
+        // Druck fertig: Filament abziehen, in die Historie eintragen, Wartung pruefen
+        bool GedrucktDialog(Eintrag e, int stk)
+        {
+            if (e == null) return false;
+            if (stk < 1) stk = 1;
+            double vorschlag = Math.Round(e.Gramm * stk);
+            using (var f = new Form { Text = "Gedruckt: " + e.Name, Width = 500, Height = 270, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Font, BackColor = Design.Flaeche })
             {
-                var l1 = new Label { Text = "Welches Filament wurde verwendet?", Left = 16, Top = 16, Width = 430 };
-                var cb = new ComboBox { Left = 16, Top = 40, Width = 432, DropDownStyle = ComboBoxStyle.DropDownList };
+                var l1 = new Label { Text = "Welches Filament wurde verwendet?", Left = 16, Top = 16, Width = 450 };
+                var cb = new ComboBox { Left = 16, Top = 40, Width = 452, DropDownStyle = ComboBoxStyle.DropDownList };
+                cb.Items.Add("– kein Filament abziehen –");
                 foreach (var x in lager.Filamente) cb.Items.Add(x.Name + "  (" + x.Bestand + ")" + (x.Voll * x.Rollengewicht + x.Angebrochen < vorschlag ? "  ✗ reicht nicht" : ""));
                 int vor = lager.Filamente.ToList().FindIndex(x => x.Name == lager.LetzteSorte);
-                cb.SelectedIndex = vor >= 0 ? vor : 0;
-                var l2 = new Label { Text = "Verbrauch (" + (nStueck.Value > 1 ? nStueck.Value + " Stück, " : "") + "Gewicht laut Slicer):", Left = 16, Top = 78, Width = 300 };
-                var n = new NumericUpDown { Left = 320, Top = 76, Width = 90, Minimum = 0, Maximum = 100000, DecimalPlaces = 0, Value = (decimal)Math.Max(0, vorschlag), TextAlign = HorizontalAlignment.Right };
-                var lg = new Label { Text = "g", Left = 416, Top = 78, Width = 30 };
-                var ok = new Button { Text = "Abziehen", Left = 252, Top = 130, Width = 96, Height = 30, DialogResult = DialogResult.OK };
-                var ab = new Button { Text = "Abbrechen", Left = 354, Top = 130, Width = 96, Height = 30, DialogResult = DialogResult.Cancel };
+                cb.SelectedIndex = vor >= 0 ? vor + 1 : (lager.Filamente.Count > 0 ? 1 : 0);
+                var l2 = new Label { Text = "Verbrauch (" + (stk > 1 ? stk + " Stück, " : "") + "Gewicht laut Slicer):", Left = 16, Top = 80, Width = 300 };
+                var n = new NumericUpDown { Left = 320, Top = 78, Width = 90, Minimum = 0, Maximum = 100000, DecimalPlaces = 0, Value = (decimal)Math.Max(0, vorschlag), TextAlign = HorizontalAlignment.Right };
+                var lg = new Label { Text = "g", Left = 416, Top = 80, Width = 30 };
+                var l3 = new Label { Text = "Drucker:", Left = 16, Top = 118, Width = 100 };
+                var cd = new ComboBox { Left = 120, Top = 115, Width = 200, DropDownStyle = ComboBoxStyle.DropDownList };
+                cd.Items.AddRange(Wartung.DruckerListe);
+                cd.SelectedIndex = Math.Max(0, Array.IndexOf(Wartung.DruckerListe, lager.LetzterDrucker));
+                var ok = new Button { Text = "Gedruckt ✓", Left = 260, Top = 170, Width = 104, Height = 32, DialogResult = DialogResult.OK };
+                var ab = new Button { Text = "Abbrechen", Left = 370, Top = 170, Width = 100, Height = 32, DialogResult = DialogResult.Cancel };
                 Design.Knopf(ok, true); Design.Knopf(ab, false);
-                f.Controls.AddRange(new Control[] { l1, cb, l2, n, lg, ok, ab }); f.AcceptButton = ok; f.CancelButton = ab;
-                if (f.ShowDialog(this) != DialogResult.OK || cb.SelectedIndex < 0) return;
-                var sorte = lager.Filamente[cb.SelectedIndex];
-                sorte.Verbrauche((double)n.Value);
-                lager.LetzteSorte = sorte.Name;
-                lager.Filamente.ResetItem(cb.SelectedIndex);
+                f.Controls.AddRange(new Control[] { l1, cb, l2, n, lg, l3, cd, ok, ab }); f.AcceptButton = ok; f.CancelButton = ab;
+                if (f.ShowDialog(this) != DialogResult.OK) return false;
+                double gramm = (double)n.Value;
+                string drucker = Wartung.DruckerListe[Math.Max(0, cd.SelectedIndex)];
+                Filament sorte = cb.SelectedIndex > 0 ? lager.Filamente[cb.SelectedIndex - 1] : null;
+                if (sorte != null)
+                {
+                    sorte.Verbrauche(gramm);
+                    lager.LetzteSorte = sorte.Name;
+                    lager.Filamente.ResetItem(cb.SelectedIndex - 1);
+                }
+                var p = Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst);
+                var vorherFaellig = WartungAnsicht.Faellig(lager).Count;
+                lager.Drucke.Add(new Druck { Zeit = DateTime.Now, Datei = e.Datei, Name = e.Name, Stueck = stk, Gramm = gramm, Sekunden = e.Sekunden * stk,
+                    Sorte = sorte != null ? sorte.Name : "", Drucker = drucker, Kosten = p.Selbstkosten * stk, Verkauf = p.Verkauf * stk });
+                lager.LetzterDrucker = drucker;
                 lager.Speichern();
-                statusLabel.Text = Fmt.Gramm((double)n.Value) + " von " + sorte.Name + " abgezogen – noch " + sorte.Bestand + (sorte.Nachbestellen > 0 ? " · ⚠ nachbestellen" : "");
-                if (sorte.Nachbestellen > 0) tray.ShowBalloonTip(6000, "Filament nachbestellen", sorte.Name + ": nur noch " + sorte.Voll + " volle Rolle(n), Mindestbestand " + sorte.Mindest + ".", ToolTipIcon.Warning);
+                lager.HistorieMelden();
+                statusLabel.Text = "Gedruckt: " + e.Name + (sorte != null ? " – " + Fmt.Gramm(gramm) + " von " + sorte.Name + " abgezogen, noch " + sorte.Bestand : "");
+                if (sorte != null && sorte.Nachbestellen > 0) tray.ShowBalloonTip(6000, "Filament nachbestellen", sorte.Name + ": nur noch " + sorte.Voll + " volle Rolle(n), Mindestbestand " + sorte.Mindest + ".", ToolTipIcon.Warning);
+                var faellig = WartungAnsicht.Faellig(lager).Where(w => w.Drucker == drucker).ToList();
+                if (faellig.Count > 0 && WartungAnsicht.Faellig(lager).Count > vorherFaellig)
+                    tray.ShowBalloonTip(8000, "🛠 Wartung fällig: " + drucker, string.Join("\n", faellig.Select(w => w.Aufgabe)), ToolTipIcon.Info);
+                return true;
             }
         }
 
@@ -811,7 +869,7 @@ namespace DruckManager
             gezeigtAnalysiert = e != null && e.Analysiert;
             detailSignatur = e == null ? "" : e.Quelle + "|" + e.Gramm + "|" + e.Sekunden + "|" + e.Virtuell;
             bool da = e != null;
-            foreach (Control c in new Control[] { cbProfil, chkStuetzen, bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben, bGedruckt }) c.Enabled = da;
+            foreach (Control c in new Control[] { cbProfil, chkStuetzen, bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben, bGedruckt, bWarte }) c.Enabled = da;
             if (grossBild.Image != null) { var alt = grossBild.Image; grossBild.Image = null; alt.Dispose(); }
             lReicht.Text = "";
             if (!da)

@@ -96,6 +96,62 @@ namespace DruckManager
         public List<Filament> Filamente { get; set; }
         public List<Teil> Teile { get; set; }
         public string LetzteSorte { get; set; }
+        public List<Druck> Drucke { get; set; }
+        public List<Vormerkung> Warteschlange { get; set; }
+        public List<Wartung> Wartungen { get; set; }
+        public string LetzterDrucker { get; set; }
+        public double StundenKobraX { get; set; }       // Druckstunden vor Beginn der Historie
+        public double StundenKobra3 { get; set; }
+    }
+
+    // ------------------------------------------------------------------ Druckhistorie, Warteschlange, Wartung
+    public class Druck
+    {
+        public DateTime Zeit { get; set; }
+        public string Datei { get; set; }       // relativ zur Sammlung
+        public string Name { get; set; }
+        public int Stueck { get; set; }
+        public double Gramm { get; set; }
+        public double Sekunden { get; set; }
+        public string Sorte { get; set; }
+        public string Drucker { get; set; }
+        public double Kosten { get; set; }      // Selbstkosten gesamt
+        public double Verkauf { get; set; }     // Verkaufswert gesamt
+    }
+
+    public class Vormerkung
+    {
+        public string Datei { get; set; }
+        public int Stueck { get; set; }
+        public DateTime Hinzu { get; set; }
+    }
+
+    public class Wartung
+    {
+        public string Drucker { get; set; }
+        public string Aufgabe { get; set; }
+        public double Intervall { get; set; }   // Druckstunden
+        public double ZuletztBei { get; set; }  // Druckstunden-Stand beim letzten Erledigen
+        public DateTime ZuletztAm { get; set; }
+        public string Teil { get; set; }        // Suchwort fuer passendes Ersatzteil (z. B. "Düse")
+
+        public static readonly string[] DruckerListe = { "Kobra X", "Kobra 3 V2" };
+        public static List<Wartung> Standard()
+        {
+            var l = new List<Wartung>();
+            foreach (var d in DruckerListe)
+            {
+                l.Add(new Wartung { Drucker = d, Aufgabe = "Druckbett reinigen (Isopropanol)", Intervall = 30 });
+                l.Add(new Wartung { Drucker = d, Aufgabe = "Düse prüfen, ggf. tauschen", Intervall = 300, Teil = "Düse" });
+                l.Add(new Wartung { Drucker = d, Aufgabe = "Linearführungen/Achsen reinigen und schmieren", Intervall = 150 });
+                l.Add(new Wartung { Drucker = d, Aufgabe = "Riemenspannung prüfen", Intervall = 200, Teil = "Riemen" });
+                l.Add(new Wartung { Drucker = d, Aufgabe = "Extruder-Zahnräder reinigen", Intervall = 200 });
+                l.Add(new Wartung { Drucker = d, Aufgabe = "Lüfter und Kühlkörper entstauben", Intervall = 250, Teil = "Lüfter" });
+                l.Add(new Wartung { Drucker = d, Aufgabe = "Schrauben und Rahmen nachziehen", Intervall = 400 });
+                l.Add(new Wartung { Drucker = d, Aufgabe = "PTFE-Schlauch prüfen", Intervall = 500, Teil = "PTFE" });
+            }
+            return l;
+        }
     }
 
     // ------------------------------------------------------------------ Lager: laden, speichern, Fotos auswerten
@@ -112,6 +168,21 @@ namespace DruckManager
 
         public Lager(Bibliothek b) { bib = b; }
 
+        public List<Druck> Drucke = new List<Druck>();
+        public List<Vormerkung> Warteschlange = new List<Vormerkung>();
+        public List<Wartung> Wartungen = Wartung.Standard();
+        public string LetzterDrucker = Wartung.DruckerListe[0];
+        public double StundenKobraX, StundenKobra3;
+        public event Action HistorieGeaendert;
+        public void HistorieMelden() { var h = HistorieGeaendert; if (h != null) h(); }
+
+        // Druckstunden je Drucker: Startwert + alles aus der Historie
+        public double Druckstunden(string drucker)
+        {
+            double start = drucker == Wartung.DruckerListe[0] ? StundenKobraX : StundenKobra3;
+            return start + Drucke.Where(x => x.Drucker == drucker).Sum(x => x.Sekunden) / 3600.0;
+        }
+
         public void Laden()
         {
             try
@@ -127,6 +198,11 @@ namespace DruckManager
                 }
                 foreach (var t in d.Teile ?? new List<Teil>()) Teile.Add(t);
                 LetzteSorte = d.LetzteSorte ?? "";
+                Drucke = d.Drucke ?? new List<Druck>();
+                Warteschlange = d.Warteschlange ?? new List<Vormerkung>();
+                if (d.Wartungen != null && d.Wartungen.Count > 0) Wartungen = d.Wartungen;
+                LetzterDrucker = d.LetzterDrucker ?? Wartung.DruckerListe[0];
+                StundenKobraX = d.StundenKobraX; StundenKobra3 = d.StundenKobra3;
             }
             catch (Exception) { }
         }
@@ -139,7 +215,9 @@ namespace DruckManager
                 try
                 {
                     Directory.CreateDirectory(Bibliothek.DatenOrdner);
-                    var d = new LagerDatei { Filamente = Filamente.ToList(), Teile = Teile.ToList(), LetzteSorte = LetzteSorte };
+                    var d = new LagerDatei { Filamente = Filamente.ToList(), Teile = Teile.ToList(), LetzteSorte = LetzteSorte,
+                        Drucke = Drucke.ToList(), Warteschlange = Warteschlange.ToList(), Wartungen = Wartungen.ToList(), LetzterDrucker = LetzterDrucker,
+                        StundenKobraX = StundenKobraX, StundenKobra3 = StundenKobra3 };
                     string tmp = Datei + ".tmp";
                     File.WriteAllText(tmp, Js().Serialize(d), Encoding.UTF8);
                     if (File.Exists(Datei)) File.Replace(tmp, Datei, null); else File.Move(tmp, Datei);

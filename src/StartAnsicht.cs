@@ -10,7 +10,7 @@ namespace DruckManager
     public class StartAnsicht : Panel
     {
         public readonly Kachel Modelle, Filament, Teile;
-        public readonly Kachel Downloads, Sammlung, Einstellungen;
+        public readonly Kachel Downloads, Sammlung, Einstellungen, Warteschlange, Historie, Wartung;
         readonly Label titel, unter;
 
         public StartAnsicht()
@@ -22,6 +22,9 @@ namespace DruckManager
             Modelle = new Kachel("▦", "Modelle", "3D-Dateien, Projekte und Preise", true);
             Filament = new Kachel("🧵", "Filament", "Rollen, Bestand und Nachbestellen", true);
             Teile = new Kachel("🔧", "Ersatzteile & Zubehör", "Kobra X, Kobra 3 V2, Schrauben, NFC-Chips …", true);
+            Warteschlange = new Kachel("📋", "Druck-Warteschlange", "Vorgemerkte Drucke, Zeit und Kosten", false);
+            Historie = new Kachel("📈", "Historie & Statistik", "Was wann gedruckt wurde", false);
+            Wartung = new Kachel("🛠", "Wartung", "Düse, Riemen, Schmieren – nach Druckstunden", false);
             Downloads = new Kachel("⟳", "Downloads prüfen", "Neue 3D-Dateien übernehmen", false);
             Sammlung = new Kachel("📁", "Sammlung öffnen", "Ordner im Explorer zeigen", false);
             Einstellungen = new Kachel("⚙", "Einstellungen", "Ordner, Slicer, Preise, Updates", false);
@@ -29,7 +32,7 @@ namespace DruckManager
             foreach (var k in Alle()) Controls.Add(k);
         }
 
-        IEnumerable<Kachel> Alle() { return new[] { Modelle, Filament, Teile, Downloads, Sammlung, Einstellungen }; }
+        IEnumerable<Kachel> Alle() { return new[] { Modelle, Filament, Teile, Warteschlange, Historie, Wartung, Downloads, Sammlung, Einstellungen }; }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
@@ -38,7 +41,7 @@ namespace DruckManager
             int breite = Math.Min(1180, ClientSize.Width - 80);
             int x0 = (ClientSize.Width - breite) / 2;
             int abst = 18;
-            int y = Math.Max(30, ClientSize.Height / 2 - 220);
+            int y = Math.Max(24, ClientSize.Height / 2 - 270);
             titel.Location = new Point(x0, y);
             unter.Location = new Point(x0 + 2, y + 44);
             y += 86;
@@ -51,7 +54,7 @@ namespace DruckManager
                 gross[i].Bounds = new Rectangle(x0 + sp * (kb + abst), y + ze * (176 + abst), kb, 176);
             }
             y += ((gross.Length + spalten - 1) / spalten) * (176 + abst) + 8;
-            var klein = new[] { Downloads, Sammlung, Einstellungen };
+            var klein = new[] { Warteschlange, Historie, Wartung, Downloads, Sammlung, Einstellungen };
             for (int i = 0; i < klein.Length; i++)
             {
                 int sp = i % spalten, ze = i / spalten;
@@ -140,6 +143,9 @@ namespace DruckManager
                 int x = icon.Right + 14;
                 TextRenderer.DrawText(g, titel, Design.Fett(11f), new Rectangle(x, karte.Y + karte.Height / 2 - 22, karte.Right - x - pad, 24), Design.Text, fl);
                 TextRenderer.DrawText(g, text, Design.Schrift(9f), new Rectangle(x, karte.Y + karte.Height / 2 + 1, karte.Right - x - pad, 20), Design.Leise, fl);
+                int rx = karte.Right - pad, py = karte.Y + 10;
+                if (warnung.Length > 0) rx -= Design.Plakette(g, warnung, Design.Fett(8f), rx, py, Design.OrangeHell, Design.Orange, true) + 6;
+                else if (info.Length > 0) Design.Plakette(g, info, Design.Fett(8f), rx, py, Design.GrauHell, Design.Leise, true);
             }
         }
     }
