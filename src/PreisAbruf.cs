@@ -41,14 +41,21 @@ namespace DruckManager
             if (faellig.Count == 0) return;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var produkte = new Dictionary<string, Produkt>(StringComparer.OrdinalIgnoreCase);
-            int mitPreis = 0, geprueft = 0;
+            int mitPreis = 0, geprueft = 0; string fehler = null;
+            Log("--- Abruf " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ", " + faellig.Count + " Sorten");
             foreach (var f in faellig)
             {
                 string hersteller = (f.Hersteller ?? "").Trim();
                 Treffer t = null;
                 if (hersteller.IndexOf("anycubic", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    try { t = AnycubicSuchen(f, produkte); } catch (Exception) { t = null; }
+                    try
+                    {
+                        t = AnycubicSuchen(f, produkte);
+                        if (t == null) Log(f.Name + ": kein passendes Produkt/Farbe gefunden");
+                        else Log(f.Name + ": " + t.Preis.ToString("0.00", CultureInfo.InvariantCulture) + " € " + t.Url);
+                    }
+                    catch (Exception ex) { t = null; Log(f.Name + ": " + ex.GetType().Name + ": " + ex.Message); if (fehler == null) fehler = ex.Message; }
                 }
                 string amazon = AmazonLink(f);
                 string sig = Sig(f);
@@ -76,7 +83,7 @@ namespace DruckManager
             lager.UiAufrufSicher(() =>
             {
                 lager.Speichern();
-                lager.Melden("Shops und Preise aktualisiert: " + geprueft + (geprueft == 1 ? " Sorte" : " Sorten") + (mitPreis > 0 ? ", " + mitPreis + " mit Anycubic-Preis" : ""));
+                lager.Melden("Shops und Preise aktualisiert: " + geprueft + (geprueft == 1 ? " Sorte" : " Sorten") + (mitPreis > 0 ? ", " + mitPreis + " mit Anycubic-Preis" : "") + (fehler != null ? " – Anycubic-Shop nicht erreichbar: " + fehler : ""));
             });
         }
 
@@ -93,14 +100,40 @@ namespace DruckManager
         class Produkt { public string Handle; public string Titel; public List<Variante> Varianten = new List<Variante>(); }
         class Variante { public long Id; public string Titel; public double Preis; public bool Da; }
 
+        static void Log(string z)
+        {
+            try
+            {
+                string d = System.IO.Path.Combine(Bibliothek.DatenOrdner, "preisabruf-log.txt");
+                var fi = new System.IO.FileInfo(d);
+                if (fi.Exists && fi.Length > 200000) fi.Delete();
+                System.IO.File.AppendAllText(d, z + Environment.NewLine, Encoding.UTF8);
+            }
+            catch (Exception) { }
+        }
+
         static string Holen(string url)
         {
-            using (var wc = new WebClient())
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+            req.Accept = "application/json, text/javascript, */*; q=0.01";
+            req.Headers["Accept-Language"] = "de-DE,de;q=0.9";
+            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            req.Timeout = 20000;
+            try
             {
-                wc.Encoding = Encoding.UTF8;
-                wc.Headers[HttpRequestHeader.UserAgent] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) 3D-Druck-Manager/" + AppVersion.Wert;
-                wc.Headers[HttpRequestHeader.Accept] = "application/json";
-                return wc.DownloadString(url);
+                using (var r = (HttpWebResponse)req.GetResponse())
+                using (var sr = new System.IO.StreamReader(r.GetResponseStream(), Encoding.UTF8))
+                {
+                    string t = sr.ReadToEnd();
+                    if (!t.TrimStart().StartsWith("{")) throw new Exception("keine JSON-Antwort (" + (int)r.StatusCode + "): " + t.Substring(0, Math.Min(120, t.Length)));
+                    return t;
+                }
+            }
+            catch (WebException ex)
+            {
+                var r = ex.Response as HttpWebResponse;
+                throw new Exception(r != null ? "HTTP " + (int)r.StatusCode + " " + r.StatusDescription + " bei " + url : ex.Message + " bei " + url);
             }
         }
 
@@ -142,7 +175,7 @@ namespace DruckManager
             if (!cache.TryGetValue(ziel, out p))
             {
                 p = null;
-                var js = new JavaScriptSerializer();
+                var js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
                 var antwort = js.DeserializeObject(Holen(ANY + "/search/suggest.json?q=" + Uri.EscapeDataString(suche) + "&resources[type]=product&resources[limit]=10")) as Dictionary<string, object>;
                 var produkte = Pfad(antwort, "resources", "results", "products") as object[];
                 string bester = null; int besteWertung = -1;
