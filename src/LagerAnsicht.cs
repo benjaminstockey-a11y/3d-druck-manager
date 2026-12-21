@@ -138,7 +138,8 @@ namespace DruckManager
                 if (c.DataPropertyName == "Status" || c.DataPropertyName == "Bestand") { c.ReadOnly = true; c.DefaultCellStyle.Font = Design.Fett(9.5f); }
                 if (c.DataPropertyName == "Status") c.MinimumWidth = 150;
                 if (c.ValueType == typeof(double) || c.ValueType == typeof(int)) { c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight; c.FillWeight = 55; }
-                if (c.DataPropertyName == "Preis") c.DefaultCellStyle.Format = "0.00";
+                if (c.DataPropertyName == "Preis") { c.DefaultCellStyle.Format = "0.00"; c.MinimumWidth = 78; }
+                if (c.DataPropertyName == "Farbe") c.MinimumWidth = 120;
                 if (c.DataPropertyName == "Notiz" || c.DataPropertyName == "Link") c.FillWeight = 120;
                 if (c.DataPropertyName == "Link") { c.ReadOnly = true; c.HeaderText = "Shops"; c.FillWeight = 230; c.MinimumWidth = 190; c.ToolTipText = "Klicken = Shop öffnen · F2 = Shops und Preise bearbeiten · ★ = günstigster"; }
                 if (c.DataPropertyName == "Notiz") c.FillWeight = 90;
@@ -189,12 +190,13 @@ namespace DruckManager
                 string text = warn ? t.Replace("⚠", "").Trim() : "Auf Lager";
                 Design.Plakette(g, (warn ? "● " : "● ") + text, Design.Fett(8.25f), e.CellBounds.X + 8, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2,
                     warn ? Design.OrangeHell : Design.GruenHell, warn ? Design.Orange : Design.Gruen, false);
-                e.Handled = true; return;
+                Linie(e); e.Handled = true; return;
             }
             if (sp == "Farbe" && e.FormattedValue is string && ((string)e.FormattedValue).Trim().Length > 0 && (string)e.FormattedValue != "?")
             {
                 var farben = Farbmuster.Erkennen((string)e.FormattedValue);
-                if (farben.Count == 0) return;
+                if (farben.Count > 0)
+                {
                 e.PaintBackground(e.CellBounds, true);
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 int d = 14, x = e.CellBounds.X + 8, y = e.CellBounds.Y + (e.CellBounds.Height - d) / 2;
@@ -208,8 +210,17 @@ namespace DruckManager
                 bool sel = (e.State & DataGridViewElementStates.Selected) != 0;
                 TextRenderer.DrawText(g, (string)e.FormattedValue, e.CellStyle.Font, new Rectangle(x + d + 8, e.CellBounds.Y, e.CellBounds.Right - x - d - 10, e.CellBounds.Height),
                     sel ? e.CellStyle.SelectionForeColor : e.CellStyle.ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-                e.Handled = true;
+                Linie(e); e.Handled = true; return;
+                }
             }
+            // alle anderen Zellen: ohne senkrechte Raender, nur eine feine Linie unten
+            e.Paint(e.ClipBounds, DataGridViewPaintParts.All & ~DataGridViewPaintParts.Border);
+            Linie(e); e.Handled = true;
+        }
+
+        static void Linie(DataGridViewCellPaintingEventArgs e)
+        {
+            using (var p = new Pen(Design.Rand)) e.Graphics.DrawLine(p, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
         }
 
         protected abstract void Filtern();
