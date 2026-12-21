@@ -55,6 +55,7 @@ namespace DruckManager
         void VirtuellArbeit()
         {
             Thread.Sleep(20000);   // Programmstart nicht ausbremsen
+            lock (Sperre) foreach (var x in Eintraege) if ((x.Virtuell ?? "").StartsWith("Fehler: Slicer hat keinen G-Code erzeugt") && !x.Virtuell.Contains("–")) x.Virtuell = "";
             int erledigt = 0;
             while (laeuft)
             {
@@ -131,13 +132,25 @@ namespace DruckManager
             int pi = Profil.Vorschlag(e, out stuetzen, out grund);
             var profil = Profil.Alle[Math.Max(0, Math.Min(pi, Profil.Alle.Length - 1))];
 
+            string ergebnis = Versuch(e, quelle, laengeVorher, profil, stuetzen, e.Endung == "3MF" && Slicer.HatSlicerDaten(quelle));
+            // 3MF mit Einstellungen des Erstellers klappt nicht immer -> nur die Modelle mit der Kobra-X-Vorlage slicen
+            if (ergebnis.StartsWith("Fehler") && e.Endung == "3MF" && Slicer.HatSlicerDaten(quelle) && !ergebnis.Contains("Vorlage"))
+            {
+                string zweiter = Versuch(e, quelle, laengeVorher, profil, stuetzen, false);
+                if (!zweiter.StartsWith("Fehler")) return zweiter + " (nur Modelle)";
+            }
+            return ergebnis;
+        }
+
+        string Versuch(Eintrag e, string quelle, long laengeVorher, Profil profil, bool stuetzen, bool mitDateiEinstellungen)
+        {
             string arbeit = Path.Combine(VirtuellOrdner, Guid.NewGuid().ToString("N").Substring(0, 8));
             string aus = Path.Combine(arbeit, "out");
             Directory.CreateDirectory(aus);
             try
             {
                 string hinweis, projekt;
-                if (e.Endung == "3MF" && Slicer.HatSlicerDaten(quelle))
+                if (mitDateiEinstellungen)
                     projekt = Slicer.ProfilIn3mf(this, e, profil, stuetzen, out hinweis, arbeit);
                 else
                     projekt = Slicer.BaueProjekt(this, new List<Eintrag> { e }, profil, stuetzen, Path.GetFileNameWithoutExtension(e.Datei), out hinweis, arbeit);
@@ -152,14 +165,22 @@ namespace DruckManager
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 psi.WindowStyle = ProcessWindowStyle.Hidden;
-                using (var p = Process.Start(psi))
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                var log = new StringBuilder();
+                using (var p = new Process { StartInfo = psi })
                 {
+                    p.OutputDataReceived += (s, a) => { if (a.Data != null) lock (log) log.AppendLine(a.Data); };
+                    p.ErrorDataReceived += (s, a) => { if (a.Data != null) lock (log) log.AppendLine(a.Data); };
+                    p.Start();
                     try { p.PriorityClass = ProcessPriorityClass.Idle; } catch (Exception) { }
+                    p.BeginOutputReadLine(); p.BeginErrorReadLine();
                     if (!p.WaitForExit(20 * 60 * 1000))
                     {
                         try { p.Kill(); } catch (Exception) { }
                         return "Fehler: Slicen dauerte länger als 20 Minuten";
                     }
+                    p.WaitForExit();
                 }
 
                 var gcodes = Directory.GetFiles(aus, "*.gcode", SearchOption.AllDirectories);
@@ -170,7 +191,15 @@ namespace DruckManager
                     using (var r = new StreamReader(g, Encoding.UTF8)) Kosten.GcodeInfo(r, out a, out b);
                     gramm += a; sek += b;
                 }
-                if (gcodes.Length == 0) return "Fehler: Slicer hat keinen G-Code erzeugt" + (hinweis.Contains("größer als das Druckbett") ? " (größer als das Druckbett)" : "");
+                if (gcodes.Length == 0)
+                {
+                    if (hinweis.Contains("größer als das Druckbett")) return "Fehler: größer als das Druckbett";
+                    string grund = "";
+                    lock (log)
+                        foreach (string z in log.ToString().Split('\n'))
+                            if (z.Contains("[error]") && !z.Contains("calc_exclude_triangles") && !z.Contains("create it")) grund = z.Substring(z.LastIndexOf(']') + 1).Trim();
+                    return "Fehler: Slicer hat keinen G-Code erzeugt" + (grund.Length > 0 ? " – " + grund : "");
+                }
                 if (gramm <= 0) return "Fehler: kein Gewicht im G-Code";
 
                 // inzwischen geaendert oder geloescht? dann verwerfen
