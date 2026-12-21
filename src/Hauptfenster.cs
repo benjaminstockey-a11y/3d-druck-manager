@@ -52,6 +52,7 @@ namespace DruckManager
             lager = new Lager(bib);
             lager.Laden();
             lager.UiAufruf = a => { try { if (IsHandleCreated && InvokeRequired) Invoke(a); else a(); } catch (Exception) { a(); } };
+            lager.VorhandeneSpuleFragen = SpuleFragen;
             lager.Meldung += m => BeginInvokeSicher(() => { statusLabel.Text = m; if (filamentAnsicht != null) filamentAnsicht.Aktualisieren(); });
             lager.FotoErkannt += (m, f) => BeginInvokeSicher(() =>
             {
@@ -412,6 +413,39 @@ namespace DruckManager
             ZeigeDetails(null);
         }
         string vorschlagText = "";
+
+        // Etikett einer Sorte erkannt, die es schon gibt: volle Rolle oder angebrochen (gewogen)?
+        double SpuleFragen(Filament f)
+        {
+            using (var d = new Form { Text = "Diese Sorte gibt es schon", Width = 520, Height = 300, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
+                MinimizeBox = false, MaximizeBox = false, Font = Design.Schrift(10f), BackColor = Design.Flaeche, TopMost = true, ShowInTaskbar = false })
+            {
+                var l1 = new Label { Left = 18, Top = 16, Width = 470, Height = 46, UseMnemonic = false, Font = Design.Fett(11f), ForeColor = Design.Text,
+                    Text = f.Name };
+                var l2 = new Label { Left = 18, Top = 58, Width = 470, Height = 22, UseMnemonic = false, ForeColor = Design.Leise,
+                    Text = "Schon vorhanden: " + f.Voll + " volle Rolle(n)" + (f.Angebrochen > 0 ? " + " + Fmt.Gramm(f.Angebrochen) + " Rest" : "") + ". Ist die neue Spule voll?" };
+                var rVoll = new RadioButton { Left = 22, Top = 92, Width = 460, Text = "Ja, volle Rolle (+1 Rolle)", Checked = true };
+                var rTeil = new RadioButton { Left = 22, Top = 122, Width = 290, Text = "Nein, angebrochen – gewogen mit Spule:" };
+                var n = new NumericUpDown { Left = 316, Top = 120, Width = 90, Minimum = 0, Maximum = 5000, DecimalPlaces = 0, TextAlign = HorizontalAlignment.Right,
+                    Value = (decimal)Math.Min(5000, Math.Max(0, f.Leerspule + f.Rollengewicht / 2)) };
+                var lg = new Label { Left = 412, Top = 123, Width = 30, Text = "g" };
+                var l3 = new Label { Left = 40, Top = 150, Width = 440, Height = 20, ForeColor = Design.Leise, Font = Design.Schrift(8.75f) };
+                Action rechne = () => l3.Text = "→ " + Fmt.Gramm(Math.Max(0, (double)n.Value - f.Leerspule)) + " Filament (leere Spule " + Fmt.Gramm(f.Leerspule) + " abgezogen)";
+                n.ValueChanged += (s2, a2) => { rTeil.Checked = true; rechne(); };
+                n.Enter += (s2, a2) => rTeil.Checked = true;
+                rechne();
+                var ok = new Button { Text = "Eintragen", Left = 254, Top = 200, Width = 110, Height = 34, DialogResult = DialogResult.OK };
+                var ab = new Button { Text = "Nicht eintragen", Left = 370, Top = 200, Width = 120, Height = 34, DialogResult = DialogResult.Cancel };
+                Design.Knopf(ok, true); Design.Knopf(ab, false);
+                d.Controls.AddRange(new Control[] { l1, l2, rVoll, rTeil, n, lg, l3, ok, ab });
+                d.AcceptButton = ok; d.CancelButton = ab;
+                var owner = Form.ActiveForm ?? (Visible ? (IWin32Window)this : null);
+                var erg = owner != null ? d.ShowDialog(owner) : d.ShowDialog();
+                if (erg != DialogResult.OK) return -1;
+                if (rVoll.Checked) return 0;
+                return Math.Max(1, (double)n.Value);
+            }
+        }
 
         void DownloadsPruefen()
         {

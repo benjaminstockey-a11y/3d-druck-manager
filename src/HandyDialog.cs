@@ -92,10 +92,11 @@ namespace DruckManager
                 if ((!alt.Vollstaendig || !erk.Vollstaendig) && alt.PasstZu(erk))
                 {
                     // dieselbe Spule: vorige Eintragung zuruecknehmen und beide Fotos zusammen auswerten
+                    double vorher = lager.LetzteAntwort(offen);   // schon gefragt? dann nicht noch einmal
                     lager.Zuruecknehmen(offen, offenNeu);
                     string kombi = offenText + "\n" + text;
                     Filament s2; bool neu2;
-                    string m2 = lager.TextEintragen(kombi, true, out s2, out neu2);
+                    string m2 = lager.TextEintragen(kombi, true, out s2, out neu2, vorher);
                     offen = s2; offenText = kombi; offenNeu = neu2; offenZeit = DateTime.Now;
                     return "↳ zusammengeführt (gleiche Spule): " + m2;
                 }

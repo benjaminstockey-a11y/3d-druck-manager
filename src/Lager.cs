@@ -217,19 +217,37 @@ namespace DruckManager
             bool neu; return TextEintragen(text, hinzufuegen, out sorte, out neu);
         }
 
+        // Frage, wenn eine Spule eingelesen wird, deren Sorte es schon gibt:
+        // Rueckgabe -1 = nicht eintragen, 0 = volle Rolle, >0 = gewogenes Gewicht MIT Spule (g)
+        public Func<Filament, double> VorhandeneSpuleFragen;
+
+        // was die letzte Eintragung geaendert hat (zum Zuruecknehmen)
+        class Buchung { public Filament F; public bool Neu; public int Voll; public double Rest; public double Antwort; }
+        Buchung letzte;
+        public double LetzteAntwort(Filament f) { var b = letzte; return b != null && b.F == f && !b.Neu ? b.Antwort : -2; }
+
         // eine eben eingetragene Rolle wieder zuruecknehmen (z. B. weil das naechste Foto dieselbe Spule zeigt)
         public void Zuruecknehmen(Filament f, bool warNeu)
         {
             if (f == null) return;
+            var b = letzte;
             Ui(() =>
             {
-                if (warNeu && f.Voll <= 1) Filamente.Remove(f);
-                else { if (f.Voll > 0) f.Voll--; int i = Filamente.IndexOf(f); if (i >= 0) Filamente.ResetItem(i); }
+                if (b != null && b.F == f)
+                {
+                    if (b.Neu) Filamente.Remove(f);
+                    else { f.Voll = Math.Max(0, f.Voll - b.Voll); f.Angebrochen = Math.Max(0, f.Angebrochen - b.Rest); int i = Filamente.IndexOf(f); if (i >= 0) Filamente.ResetItem(i); }
+                }
+                // sonst wurde nichts gebucht (z. B. abgebrochen) – nichts zuruecknehmen
             });
+            letzte = null;
             Speichern();
         }
 
-        public string TextEintragen(string text, bool hinzufuegen, out Filament sorte, out bool neu)
+        public string TextEintragen(string text, bool hinzufuegen, out Filament sorte, out bool neu) { return TextEintragen(text, hinzufuegen, out sorte, out neu, -2); }
+
+        // vorgabe: Antwort auf die Frage "volle Spule?" schon bekannt (-2 = fragen)
+        public string TextEintragen(string text, bool hinzufuegen, out Filament sorte, out bool neu, double vorgabe)
         {
             sorte = null; neu = false;
             if (string.IsNullOrWhiteSpace(text)) return "Auf dem Foto wurde kein Text erkannt – bitte das Etikett gerade und scharf fotografieren.";
@@ -248,12 +266,36 @@ namespace DruckManager
                 // Temperaturen vom Etikett uebernehmen, wenn die Sorte noch keine hat
                 if (erk.Duese != null && string.IsNullOrWhiteSpace(sorte.Duese)) sorte.Duese = erk.Duese;
                 if (erk.Bett != null && string.IsNullOrWhiteSpace(sorte.Bett)) sorte.Bett = erk.Bett;
-                if (hinzufuegen) sorte.Voll++;
+                var buchung = new Buchung { F = sorte, Neu = neu, Antwort = 0 };
+                string art = neu ? "Neue Sorte: " : "Bestand +1: ";
+                if (hinzufuegen)
+                {
+                    double antwort = 0;
+                    if (!neu)
+                    {
+                        // Sorte gibt es schon: voll oder angebrochen?
+                        antwort = vorgabe;
+                        var frage = VorhandeneSpuleFragen;
+                        var f0 = sorte;
+                        if (antwort < -1.5) { antwort = 0; if (frage != null) { double r = 0; Ui(() => r = frage(f0)); antwort = r; } }
+                        buchung.Antwort = antwort;
+                    }
+                    if (antwort < 0) { letzte = null; return "Nicht eingetragen: " + sorte.Name + " (abgebrochen)"; }
+                    if (antwort > 0)
+                    {
+                        double rest = Math.Max(0, Math.Round(antwort - Math.Max(0, sorte.Leerspule)));
+                        sorte.Angebrochen += rest; buchung.Rest = rest;
+                        art = "Angebrochene Rolle ergänzt (+" + Fmt.Gramm(rest) + "): ";
+                    }
+                    else { sorte.Voll++; buchung.Voll = 1; }
+                }
+                letzte = buchung;
                 var s = sorte;
                 Ui(() => { if (!Filamente.Contains(s)) Filamente.Add(s); else Filamente.ResetItem(Filamente.IndexOf(s)); });
                 Speichern();
-                return (neu ? "Neue Sorte: " : "Bestand +1: ") + sorte.Name + (erk.Gewicht > 0 ? " (" + Fmt.Gramm(erk.Gewicht) + ")" : "") +
-                       " – jetzt " + sorte.Voll + " volle Rolle(n)" + (sorte.Notiz.StartsWith("Bitte prüfen") ? ". Nicht alles erkannt – bitte in der Filament-Liste prüfen." : "");
+                return art + sorte.Name + (erk.Gewicht > 0 ? " (" + Fmt.Gramm(erk.Gewicht) + ")" : "") +
+                       " – jetzt " + sorte.Voll + " volle Rolle(n)" + (sorte.Angebrochen > 0 ? " + " + Fmt.Gramm(sorte.Angebrochen) + " Rest" : "") +
+                       (sorte.Notiz.StartsWith("Bitte prüfen") ? ". Nicht alles erkannt – bitte in der Filament-Liste prüfen." : "");
             }
         }
         static bool Gleich(string a, string b) { return string.Equals((a ?? "").Trim(), (b ?? "?").Trim(), StringComparison.OrdinalIgnoreCase); }
