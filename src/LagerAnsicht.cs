@@ -320,7 +320,11 @@ namespace DruckManager
                     MessageBox.Show(this, "Für das Handy wird der eigene Google-Server gebraucht.\nIn den Einstellungen unter „Filament-Fotos“ die Web-App-Adresse und den Schlüssel eintragen.", "3D-Druck-Manager");
                     return;
                 }
+                double v = SpulenDialog.Fragen(FindForm(), "Spule fotografieren", "Ist die Spule, die du gleich fotografierst, voll oder schon angebrochen? (Weitere Spulen fragt das Programm einzeln.)", Filament.StandardLeerspule, 1000);
+                if (v < 0) return;
+                lager.NaechsteAntwort = v;
                 using (var d = new HandyDialog(lager)) d.ShowDialog(this);
+                lager.NaechsteAntwort = -2;
                 Aktualisieren();
             });
             Knopf("📷  Foto einlesen …", false, (s, a) => FotoWaehlen());
@@ -365,9 +369,12 @@ namespace DruckManager
 
         void FotoWaehlen()
         {
+            double v = SpulenDialog.Fragen(FindForm(), "Spule einlesen", "Ist die Spule, deren Etikett du einliest, voll oder schon angebrochen?", Filament.StandardLeerspule, 1000);
+            if (v < 0) return;
             using (var d = new OpenFileDialog { Filter = "Fotos|*.jpg;*.jpeg;*.png;*.bmp", Title = "Foto vom Etikett der Filamentrolle" })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
+                lager.NaechsteAntwort = v;
                 Cursor = Cursors.WaitCursor;
                 string pfad = d.FileName;
                 var t = new System.Threading.Thread(() =>

@@ -219,12 +219,14 @@ namespace DruckManager
 
         // Frage, wenn eine Spule eingelesen wird, deren Sorte es schon gibt:
         // Rueckgabe -1 = nicht eintragen, 0 = volle Rolle, >0 = gewogenes Gewicht MIT Spule (g)
-        public Func<Filament, double> VorhandeneSpuleFragen;
+        public Func<Filament, bool, double> VorhandeneSpuleFragen;   // (Sorte, neu)
+        // Antwort, die vor dem Fotografieren gegeben wurde (gilt fuer die naechste Spule)
+        public double NaechsteAntwort = -2;
 
         // was die letzte Eintragung geaendert hat (zum Zuruecknehmen)
         class Buchung { public Filament F; public bool Neu; public int Voll; public double Rest; public double Antwort; }
         Buchung letzte;
-        public double LetzteAntwort(Filament f) { var b = letzte; return b != null && b.F == f && !b.Neu ? b.Antwort : -2; }
+        public double LetzteAntwort(Filament f) { var b = letzte; return b != null && b.F == f ? b.Antwort : -2; }
 
         // eine eben eingetragene Rolle wieder zuruecknehmen (z. B. weil das naechste Foto dieselbe Spule zeigt)
         public void Zuruecknehmen(Filament f, bool warNeu)
@@ -270,23 +272,23 @@ namespace DruckManager
                 string art = neu ? "Neue Sorte: " : "Bestand +1: ";
                 if (hinzufuegen)
                 {
-                    double antwort = 0;
-                    if (!neu)
+                    // voll oder angebrochen? (vorab beim Klick beantwortet, sonst jetzt fragen)
+                    double antwort = vorgabe;
+                    if (antwort < -1.5 && NaechsteAntwort > -1.5) { antwort = NaechsteAntwort; NaechsteAntwort = -2; }
+                    if (antwort < -1.5)
                     {
-                        // Sorte gibt es schon: voll oder angebrochen?
-                        antwort = vorgabe;
-                        var frage = VorhandeneSpuleFragen;
-                        var f0 = sorte;
-                        if (antwort < -1.5) { antwort = 0; if (frage != null) { double r = 0; Ui(() => r = frage(f0)); antwort = r; } }
-                        buchung.Antwort = antwort;
+                        antwort = 0;
+                        var frage = VorhandeneSpuleFragen; var f0 = sorte; bool n0 = neu;
+                        if (frage != null) { double r = 0; Ui(() => r = frage(f0, n0)); antwort = r; }
                     }
+                    buchung.Antwort = antwort;
                     if (antwort < 0) { letzte = null; return "Nicht eingetragen: " + sorte.Name + " (abgebrochen)"; }
                     if (antwort > 0)
                     {
                         double rest = Math.Max(0, Math.Round(antwort - Math.Max(0, sorte.Leerspule)));
                         double inhalt = sorte.Rollengewicht > 0 ? sorte.Rollengewicht : 1000;
                         if (rest >= inhalt - 15) { sorte.Voll++; buchung.Voll = 1; art = "Gewicht = volle Rolle, Bestand +1: "; }   // so schwer wie eine volle Rolle
-                        else { sorte.Angebrochen += rest; buchung.Rest = rest; art = "Angebrochene Rolle ergänzt (+" + Fmt.Gramm(rest) + "): "; }
+                        else { sorte.Angebrochen += rest; buchung.Rest = rest; art = (neu ? "Neue Sorte, angebrochen (" : "Angebrochene Rolle ergänzt (+") + Fmt.Gramm(rest) + "): "; }
                     }
                     else { sorte.Voll++; buchung.Voll = 1; }
                 }
