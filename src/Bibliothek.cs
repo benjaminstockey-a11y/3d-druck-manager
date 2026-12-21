@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -58,6 +58,9 @@ namespace DruckManager
         public string ServerUrl { get; set; }         // eigener Google-Server (Apps-Script-Web-App) fuer Etikett-Fotos
         public string ServerKey { get; set; }      // true = Preise nicht automatisch im Hintergrund slicen
         public bool Bereinigt131 { get; set; }
+        public string SicherungOrdner { get; set; }   // leer = Dokumente\3D-Druck-Manager Sicherung
+        public bool SicherungAus { get; set; }
+        public DateTime LetzteSicherung { get; set; }
         public bool Bereinigt150 { get; set; }
 
         public static Einstellungen Standard()

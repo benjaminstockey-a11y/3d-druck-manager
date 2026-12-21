@@ -108,6 +108,8 @@ namespace DruckManager
             tabelle.CellEndEdit += (s, a) =>
             {
                 Pruefen(a.RowIndex, a.ColumnIndex);
+                var fo = a.RowIndex >= 0 ? tabelle.Rows[a.RowIndex].DataBoundItem as Filament : null;
+                if (fo != null) { if (fo.Angebrochen > 0 && fo.Geoeffnet == DateTime.MinValue) fo.Geoeffnet = DateTime.Now; if (fo.Angebrochen <= 0) fo.Geoeffnet = DateTime.MinValue; }
                 lager.Speichern(); Aktualisieren();
                 if (a.ColumnIndex >= 0 && a.RowIndex >= 0 && tabelle.Rows[a.RowIndex].DataBoundItem is Filament)
                 {
@@ -191,11 +193,11 @@ namespace DruckManager
             {
                 e.PaintBackground(e.CellBounds, true);
                 string t = (string)e.FormattedValue;
-                bool warn = t.StartsWith("⚠");
+                bool warn = t.StartsWith("⚠"), nass = t.StartsWith("💧");
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                string text = warn ? t.Replace("⚠", "").Trim() : "Auf Lager";
-                Design.Plakette(g, (warn ? "● " : "● ") + text, Design.Fett(8.25f), e.CellBounds.X + 8, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2,
-                    warn ? Design.OrangeHell : Design.GruenHell, warn ? Design.Orange : Design.Gruen, false);
+                string text = warn ? t.Replace("⚠", "").Trim() : nass ? "Trocknen" : "Auf Lager";
+                Design.Plakette(g, "● " + text, Design.Fett(8.25f), e.CellBounds.X + 8, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2,
+                    warn ? Design.OrangeHell : nass ? Design.AkzentHell : Design.GruenHell, warn ? Design.Orange : nass ? Design.Akzent : Design.Gruen, false);
                 Linie(e); e.Handled = true; return;
             }
             if (sp == "Farbe" && e.FormattedValue is string && ((string)e.FormattedValue).Trim().Length > 0 && (string)e.FormattedValue != "?")
@@ -345,17 +347,27 @@ namespace DruckManager
                     f.Angebrochen = r == DialogResult.Yes ? inhalt : f.Angebrochen + inhalt;
                 }
                 else { f.Voll--; f.Angebrochen = inhalt; }
+                f.Geoeffnet = DateTime.Now;
                 Neu(lager.Filamente, f);
             });
-            Knopf("Rest leer", false, (s, a) => { var f = Auswahl<Filament>(); if (f != null) { f.Angebrochen = 0; Neu(lager.Filamente, f); } });
             { Button b = null; b = Knopf("🛒  Shop öffnen", false, (s, a) => ShopOeffnen(b)); }
-            Knopf("⟳  Preise abrufen", false, (s, a) => PreisAbruf.Anstossen(lager, true));
-            Knopf("Löschen", false, (s, a) =>
+            Knopf("📝  Einkaufsliste", false, (s, a) => Einkaufsliste.Zeigen(FindForm(), lager));
+            // seltener gebraucht: im Menue "Mehr"
             {
-                var f = Auswahl<Filament>(); if (f == null) return;
-                if (MessageBox.Show(this, "Sorte „" + f.Name + "“ löschen?", "3D-Druck-Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                lager.Filamente.Remove(f); lager.Speichern(); Aktualisieren();
-            });
+                Button mehr = null;
+                var m = new ContextMenuStrip { Font = Design.Schrift(9.5f), ShowImageMargin = false };
+                m.Items.Add("💧  Getrocknet (Rolle frisch getrocknet)", null, (s, a) => { var f = Auswahl<Filament>(); if (f != null) { f.Geoeffnet = DateTime.Now; Neu(lager.Filamente, f); } });
+                m.Items.Add("⭘  Rest leer (angebrochene Rolle aufgebraucht)", null, (s, a) => { var f = Auswahl<Filament>(); if (f != null) { f.Angebrochen = 0; f.Geoeffnet = DateTime.MinValue; Neu(lager.Filamente, f); } });
+                m.Items.Add("⟳  Preise jetzt abrufen", null, (s, a) => PreisAbruf.Anstossen(lager, true));
+                m.Items.Add(new ToolStripSeparator());
+                m.Items.Add("🗑  Sorte löschen", null, (s, a) =>
+                {
+                    var f = Auswahl<Filament>(); if (f == null) return;
+                    if (MessageBox.Show(this, "Sorte „" + f.Name + "“ löschen?", "3D-Druck-Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                    lager.Filamente.Remove(f); lager.Speichern(); Aktualisieren();
+                });
+                mehr = Knopf("⋯  Mehr", false, (s, a) => m.Show(mehr, new Point(0, mehr.Height)));
+            }
             knoepfe.Controls.Add(nurNachbestellen);
             tabelle.DataBindingComplete += (s, a) => SpaltenEinrichten();
             lager.Filamente.ListChanged += (s, a) => Aktualisieren();
@@ -443,6 +455,7 @@ namespace DruckManager
             Knopf("＋1", false, (s, a) => { var t = Auswahl<Teil>(); if (t != null) { t.Anzahl++; Neu(lager.Teile, t); } });
             Knopf("−1  Verbraucht", false, (s, a) => { var t = Auswahl<Teil>(); if (t != null && t.Anzahl > 0) { t.Anzahl--; Neu(lager.Teile, t); } });
             { Button b = null; b = Knopf("🛒  Shop öffnen", false, (s, a) => ShopOeffnen(b)); }
+            Knopf("📝  Einkaufsliste", false, (s, a) => Einkaufsliste.Zeigen(FindForm(), lager));
             Knopf("Löschen", false, (s, a) =>
             {
                 var t = Auswahl<Teil>(); if (t == null) return;

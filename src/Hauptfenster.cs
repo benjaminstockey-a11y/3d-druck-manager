@@ -27,7 +27,7 @@ namespace DruckManager
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
         Panel details; PictureBox grossBild; Label lName, lProjekt, lWerte, lKosten, lKostenW, lVerkauf, lVerkaufTitel, lGrund, lQuelle;
-        ComboBox cbProfil; CheckBox chkStuetzen; NumericUpDown nStueck; Label lStueck, lProjektPreis, lSelbst, lSelbstW, lAuf, lAufW, lGesamt; bool stueckSetzen; Button bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben;
+        ComboBox cbProfil; CheckBox chkStuetzen; NumericUpDown nStueck; Label lReicht, lStueck, lProjektPreis, lSelbst, lSelbstW, lAuf, lAufW, lGesamt; bool stueckSetzen; Button bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben;
         NotifyIcon tray;
 
         List<Eintrag> sichtbar = new List<Eintrag>();
@@ -59,6 +59,7 @@ namespace DruckManager
                 return SpulenDialog.Fragen(owner, "⚖ Waage erkannt", g > 0 ? "Auf dem Foto erkannt: " + Fmt.Gramm(g) + " (mit Spule). Stimmt die Zahl? Sonst bitte korrigieren."
                     : "Auf dem Foto wurde keine Zahl erkannt – bitte das Gewicht von der Waage eintippen.", Filament.StandardLeerspule, 1000, g > 0 ? g : Filament.StandardLeerspule + 500);
             };
+            lager.Hinweis += (titel, text) => BeginInvokeSicher(() => { tray.ShowBalloonTip(8000, titel, text, ToolTipIcon.Info); statusLabel.Text = titel; });
             lager.Meldung += m => BeginInvokeSicher(() => { statusLabel.Text = m; if (filamentAnsicht != null) filamentAnsicht.Aktualisieren(); });
             lager.FotoErkannt += (m, f) => BeginInvokeSicher(() =>
             {
@@ -115,7 +116,15 @@ namespace DruckManager
             updTimer.Start();
             // Shops und Preise der Filamente: 20 s nach dem Start, danach stuendlich pruefen (abgerufen wird je Sorte alle 12 Std.)
             var preisTimer = new Timer { Interval = 20000 };
-            preisTimer.Tick += (s, a) => { preisTimer.Interval = 3600 * 1000; PreisAbruf.Anstossen(lager, false); };
+            preisTimer.Tick += (s, a) =>
+            {
+                preisTimer.Interval = 3600 * 1000;
+                PreisAbruf.Anstossen(lager, false);
+                TrocknenPruefen();
+                var st = bib.Einst;
+                var tb = new System.Threading.Thread(() => Sicherung.WennFaellig(st, bib.SpeichereEinst)) { IsBackground = true };
+                tb.Start();
+            };
             preisTimer.Start();
         }
 
@@ -416,6 +425,7 @@ namespace DruckManager
             bVerschieben = Btn("In anderes Projekt verschieben …", 852, (s, a) => Verschieben(), false);
             bOrdner = Btn("Im Ordner zeigen", 890, (s, a) => ImOrdner(), false);
             bGedruckt = Btn("✓  Gedruckt – Filament abziehen …", 928, (s, a) => Gedruckt(), false);
+            lReicht = Lab(972, 9f, FontStyle.Regular, Color.Black, 64);
             ZeigeDetails(null);
         }
         string vorschlagText = "";
@@ -427,6 +437,18 @@ namespace DruckManager
                 : "Diese Sorte gibt es schon: " + f.Voll + " volle Rolle(n)" + (f.Angebrochen > 0 ? " + " + Fmt.Gramm(f.Angebrochen) + " Rest" : "") + ". Die neue Spule wird ergänzt – voll oder angebrochen?";
             var owner = Form.ActiveForm ?? (Visible ? (IWin32Window)this : null);
             return SpulenDialog.Fragen(owner, f.Name, info, f.Leerspule, f.Rollengewicht);
+        }
+
+        // einmal am Tag melden, welche offenen Rollen getrocknet werden sollten
+        DateTime trocknenGemeldet;
+        void TrocknenPruefen()
+        {
+            if (trocknenGemeldet.Date == DateTime.Today) return;
+            var l = lager.Filamente.Where(f => f.TrocknenFaellig).ToList();
+            if (l.Count == 0) return;
+            trocknenGemeldet = DateTime.Today;
+            tray.ShowBalloonTip(8000, "💧 Filament trocknen", string.Join("\n", l.Select(f => f.Name + " – seit " + (int)(DateTime.Now - f.Geoeffnet).TotalDays + " Tagen offen")), ToolTipIcon.Info);
+            if (filamentAnsicht != null) filamentAnsicht.Aktualisieren();
         }
 
         void DownloadsPruefen()
@@ -465,6 +487,25 @@ namespace DruckManager
             leiste.Invalidate();
         }
 
+        // "Reicht das noch?" – Filamentbedarf gegen den Bestand
+        void ReichtZeigen(double bedarf)
+        {
+            if (bedarf <= 0 || lager.Filamente.Count == 0) { lReicht.Text = ""; return; }
+            var letzte = lager.Filamente.FirstOrDefault(f => f.Name == lager.LetzteSorte);
+            int reicht = lager.Filamente.Count(f => f.Voll * f.Rollengewicht + f.Angebrochen >= bedarf);
+            string t = "FILAMENT: braucht " + Fmt.Gramm(bedarf);
+            Color c = Design.Gruen;
+            if (letzte != null)
+            {
+                double da = letzte.Voll * letzte.Rollengewicht + letzte.Angebrochen;
+                if (letzte.Angebrochen >= bedarf) t += "\n✓ " + letzte.Name + ": Rest der offenen Rolle reicht (" + Fmt.Gramm(letzte.Angebrochen) + ")";
+                else if (da >= bedarf) t += "\n✓ " + letzte.Name + ": reicht – " + (letzte.Angebrochen > 0 ? "Rest " + Fmt.Gramm(letzte.Angebrochen) + " zu wenig, neue Rolle nötig" : "neue Rolle anbrechen");
+                else { t += "\n✗ " + letzte.Name + ": nur " + Fmt.Gramm(da) + " da"; c = Orange; }
+            }
+            t += "\nReicht bei " + reicht + " von " + lager.Filamente.Count + " Sorten";
+            lReicht.Text = t; lReicht.ForeColor = reicht == 0 ? Orange : c;
+        }
+
         // Druck fertig: Filamentverbrauch (Gewicht x Stueck) von einer Sorte abziehen
         void Gedruckt()
         {
@@ -475,7 +516,7 @@ namespace DruckManager
             {
                 var l1 = new Label { Text = "Welches Filament wurde verwendet?", Left = 16, Top = 16, Width = 430 };
                 var cb = new ComboBox { Left = 16, Top = 40, Width = 432, DropDownStyle = ComboBoxStyle.DropDownList };
-                foreach (var x in lager.Filamente) cb.Items.Add(x.Name + "  (" + x.Bestand + ")");
+                foreach (var x in lager.Filamente) cb.Items.Add(x.Name + "  (" + x.Bestand + ")" + (x.Voll * x.Rollengewicht + x.Angebrochen < vorschlag ? "  ✗ reicht nicht" : ""));
                 int vor = lager.Filamente.ToList().FindIndex(x => x.Name == lager.LetzteSorte);
                 cb.SelectedIndex = vor >= 0 ? vor : 0;
                 var l2 = new Label { Text = "Verbrauch (" + (nStueck.Value > 1 ? nStueck.Value + " Stück, " : "") + "Gewicht laut Slicer):", Left = 16, Top = 78, Width = 300 };
@@ -764,6 +805,7 @@ namespace DruckManager
             bool da = e != null;
             foreach (Control c in new Control[] { cbProfil, chkStuetzen, bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben, bGedruckt }) c.Enabled = da;
             if (grossBild.Image != null) { var alt = grossBild.Image; grossBild.Image = null; alt.Dispose(); }
+            lReicht.Text = "";
             if (!da)
             {
                 lName.Text = "Keine Datei ausgewählt"; lProjekt.Text = ""; lProjektPreis.Text = ""; lWerte.Text = "Links ein Projekt wählen, dann eine Datei anklicken."; lQuelle.Text = "";
@@ -824,6 +866,7 @@ namespace DruckManager
                 lVerkaufTitel.Text = "Verkauf je Stück (Gewinn " + Fmt.Eur(x.Gewinn) + ")";
                 lVerkauf.Text = pre + Fmt.Eur(x.Verkauf);
                 lGesamt.Text = stk > 1 ? string.Format("{0} Stück: {1}{2} – Gewinn gesamt {3}", stk, pre, Fmt.Eur(x.Verkauf * stk), Fmt.Eur(x.Gewinn * stk)) : "";
+                ReichtZeigen(e.Gramm * stk);
             }
             bool st; string grund;
             int vi = Profil.Vorschlag(e, out st, out grund);

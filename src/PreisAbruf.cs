@@ -41,7 +41,7 @@ namespace DruckManager
             if (faellig.Count == 0) return;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var produkte = new Dictionary<string, Produkt>(StringComparer.OrdinalIgnoreCase);
-            int mitPreis = 0, geprueft = 0; string fehler = null; bool gesperrt = false;
+            int mitPreis = 0, geprueft = 0; string fehler = null; bool gesperrt = false; var sale = new List<string>();
             Log("--- Abruf " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + ", " + faellig.Count + " Sorten");
             foreach (var f in faellig)
             {
@@ -77,6 +77,13 @@ namespace DruckManager
                         var a = shops.FirstOrDefault(s => Host(s.Url).Contains("anycubic"));
                         if (a == null) { a = new ShopLinks.Shop { Name = "Anycubic" }; shops.Insert(0, a); }
                         a.Url = t.Url; a.Preis = t.Preis;
+                        // Sale: deutlich unter dem hoechsten bisher gesehenen Preis?
+                        if (t.Preis > f.AnyNormal) { f.AnyNormal = t.Preis; f.AnyGemeldet = 0; }
+                        else if (t.Preis <= f.AnyNormal - 0.5 && Math.Abs(t.Preis - f.AnyGemeldet) > 0.005)
+                        {
+                            f.AnyGemeldet = t.Preis;
+                            sale.Add(f.Name + ": " + Fmt.Eur(t.Preis) + " statt " + Fmt.Eur(f.AnyNormal));
+                        }
                     }
                     if (amazon != null && !shops.Any(s => Host(s.Url).Contains("amazon.")))
                         shops.Add(new ShopLinks.Shop { Name = "Amazon", Url = amazon });
@@ -95,6 +102,7 @@ namespace DruckManager
             lager.UiAufrufSicher(() =>
             {
                 lager.Speichern();
+                if (sale.Count > 0) lager.Hinweisen("🏷 Filament günstiger bei Anycubic", string.Join("\n", sale));
                 lager.Melden("Shops und Preise aktualisiert: " + geprueft + (geprueft == 1 ? " Sorte" : " Sorten") + (mitPreis > 0 ? ", " + mitPreis + " mit Anycubic-Preis" : "") + (fehler != null ? " – Anycubic-Shop nicht erreichbar: " + fehler : ""));
             });
         }

@@ -51,7 +51,13 @@ namespace DruckManager
         [ScriptIgnore, Browsable(false)]
         public int Nachbestellen { get { return Math.Max(0, Mindest - Voll); } }
         [ScriptIgnore, DisplayName("Status")]
-        public string Status { get { return Nachbestellen > 0 ? "⚠ " + Nachbestellen + " nachbestellen" : "✓ ok"; } }
+        public string Status { get { return Nachbestellen > 0 ? "⚠ " + Nachbestellen + " nachbestellen" : TrocknenFaellig ? "💧 trocknen" : "✓ ok"; } }
+        // seit wann die angebrochene Rolle offen ist (bzw. zuletzt getrocknet wurde)
+        [Browsable(false)] public DateTime Geoeffnet { get; set; }
+        [ScriptIgnore, Browsable(false)] public bool TrocknenFaellig { get { return Angebrochen > 0 && Geoeffnet > DateTime.MinValue && (DateTime.Now - Geoeffnet).TotalDays >= Trocknung.Tage(Material); } }
+        // Sale-Erkennung: hoechster bisher gesehener Anycubic-Preis und zuletzt gemeldeter Sale-Preis
+        [Browsable(false)] public double AnyNormal { get; set; }
+        [Browsable(false)] public double AnyGemeldet { get; set; }
         [ScriptIgnore, Browsable(false)]
         public string Name { get { return (Hersteller + " " + Material + " " + Farbe).Trim(); } }
 
@@ -59,7 +65,7 @@ namespace DruckManager
         public void Verbrauche(double gramm)
         {
             Angebrochen -= gramm;
-            while (Angebrochen < 0 && Voll > 0) { Voll--; Angebrochen += Rollengewicht > 0 ? Rollengewicht : 1000; }
+            while (Angebrochen < 0 && Voll > 0) { Voll--; Angebrochen += Rollengewicht > 0 ? Rollengewicht : 1000; Geoeffnet = DateTime.Now; }
             if (Angebrochen < 0) Angebrochen = 0;
             Angebrochen = Math.Round(Angebrochen);
         }
@@ -116,6 +122,7 @@ namespace DruckManager
                 foreach (var f in d.Filamente ?? new List<Filament>())
                 {
                     if (f.Leerspule <= 0) f.Leerspule = Filament.StandardLeerspule;
+                    if (f.Angebrochen > 0 && f.Geoeffnet == DateTime.MinValue) f.Geoeffnet = DateTime.Now;   // ab jetzt mitzaehlen
                     Filamente.Add(f);
                 }
                 foreach (var t in d.Teile ?? new List<Teil>()) Teile.Add(t);
@@ -291,7 +298,7 @@ namespace DruckManager
                         double rest = Math.Max(0, Math.Round(antwort - Math.Max(0, sorte.Leerspule)));
                         double inhalt = sorte.Rollengewicht > 0 ? sorte.Rollengewicht : 1000;
                         if (rest >= inhalt - 15) { sorte.Voll++; buchung.Voll = 1; art = "Gewicht = volle Rolle, Bestand +1: "; }   // so schwer wie eine volle Rolle
-                        else { sorte.Angebrochen += rest; buchung.Rest = rest; art = (neu ? "Neue Sorte, angebrochen (" : "Angebrochene Rolle ergänzt (+") + Fmt.Gramm(rest) + "): "; }
+                        else { if (sorte.Angebrochen <= 0) sorte.Geoeffnet = DateTime.Now; sorte.Angebrochen += rest; buchung.Rest = rest; art = (neu ? "Neue Sorte, angebrochen (" : "Angebrochene Rolle ergänzt (+") + Fmt.Gramm(rest) + "): "; }
                     }
                     else { sorte.Voll++; buchung.Voll = 1; }
                 }
@@ -372,6 +379,8 @@ namespace DruckManager
             return "⚖ Waage: " + (w > 0 ? Fmt.Gramm(w) + " mit Spule" : "volle Rolle") + " – gilt für die nächste fotografierte Spule";
         }
         public event Action<string> Meldung;
+        public event Action<string, string> Hinweis;   // Titel, Text (Sprechblase)
+        public void Hinweisen(string titel, string text) { var h = Hinweis; if (h != null) h(titel, text); }
         public void Melden(string m) { var h = Meldung; if (h != null) h(m); }
 
         // ---------------- Texterkennung: Google Cloud Vision (mit Schluessel) oder Windows-Texterkennung

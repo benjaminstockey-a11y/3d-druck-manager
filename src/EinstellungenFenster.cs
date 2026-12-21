@@ -8,7 +8,7 @@ namespace DruckManager
     public class EinstellungenFenster : Form
     {
         readonly Bibliothek bib;
-        TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere, tFotos, tServer, tKey;
+        TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere, tFotos, tServer, tKey, tSich; CheckBox cSich;
         CheckBox cUeb, cAuto, cTest, cVirt;
         NumericUpDown nFil, nStrom, nWatt, nFehl, nVersch, nArbeit, nLohn, nAuf, nMin, nRund;
 
@@ -55,6 +55,20 @@ namespace DruckManager
             tKey = new TextBox { Left = 200, Top = y, Width = 476, Text = st.ServerKey ?? "", UseSystemPasswordChar = true };
             Controls.Add(tKey); y += 32;
             Hinweis("Für „📱 Mit dem Handy“: Google liest die Etiketten (kostenlos). Ohne Server liest die Windows-Texterkennung Fotos aus dem Ordner.", ref y);
+
+            Titel("Datensicherung", ref y);
+            tSich = Pfad("Sicherungs-Ordner:", Sicherung.Ordner(st), true, ref y);
+            cSich = new CheckBox { Left = 200, Top = y, Width = 250, Text = "Täglich automatisch sichern", Checked = !st.SicherungAus };
+            Controls.Add(cSich);
+            var bSich = new Button { Text = "Jetzt sichern", Left = 470, Top = y - 3, Width = 206, Height = 28 };
+            bSich.Click += (s, a) =>
+            {
+                Uebernehmen();
+                try { string z = Sicherung.Jetzt(bib.Einst); bib.Einst.LetzteSicherung = DateTime.Now; MessageBox.Show(this, "Gesichert:\n" + z, "Datensicherung"); }
+                catch (Exception ex) { MessageBox.Show(this, "Sicherung fehlgeschlagen: " + ex.Message, "Datensicherung"); }
+            };
+            Controls.Add(bSich); Design.Knopf(bSich, false); y += 32;
+            Hinweis("ZIP mit Bestand, Index, Einstellungen und Historie; die 14 neuesten bleiben." + (st.LetzteSicherung > DateTime.MinValue ? " Zuletzt: " + st.LetzteSicherung.ToString("dd.MM.yyyy HH:mm") : " Noch keine Sicherung."), ref y);
 
             Titel("Preise", ref y);
             int y0 = y;
@@ -153,6 +167,8 @@ namespace DruckManager
             st.FotoOrdner = tFotos.Text.Trim();
             st.ServerUrl = tServer.Text.Trim();
             st.ServerKey = tKey.Text.Trim();
+            st.SicherungOrdner = tSich.Text.Trim() == Sicherung.StandardOrdner ? "" : tSich.Text.Trim();
+            st.SicherungAus = !cSich.Checked;
             try { Programm.Autostart = cAuto.Checked; } catch (Exception) { }
         }
     }
