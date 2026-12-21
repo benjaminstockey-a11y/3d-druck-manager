@@ -17,6 +17,7 @@ namespace DruckManager
             bib = b;
             Text = "Einstellungen – 3D-Druck-Manager";
             Font = new Font("Segoe UI", 9.5f);
+            BackColor = Design.Flaeche; ForeColor = Design.Text;
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
             Width = 720; Height = 830;
@@ -73,13 +74,14 @@ namespace DruckManager
             var ok = new Button { Text = "Speichern", Left = Width - 250, Top = y, Width = 105, Height = 30, DialogResult = DialogResult.OK };
             var ab = new Button { Text = "Abbrechen", Left = Width - 136, Top = y, Width = 105, Height = 30, DialogResult = DialogResult.Cancel };
             ok.Click += (s, a) => Uebernehmen();
+            Design.Knopf(ok, true); Design.Knopf(ab, false); Design.Knopf(bUpd, false);
             Controls.Add(ok); Controls.Add(ab); AcceptButton = ok; CancelButton = ab;
             Height = y + 90;
         }
 
         void Titel(string t, ref int y)
         {
-            Controls.Add(new Label { Text = t, Left = 14, Top = y, Width = 660, Height = 24, Font = new Font("Segoe UI Semibold", 10.5f), ForeColor = Color.FromArgb(31, 59, 90) });
+            Controls.Add(new Label { Text = t, Left = 14, Top = y, Width = 660, Height = 24, Font = Design.Fett(10.5f), ForeColor = Design.Akzent });
             y += 28;
         }
         void Hinweis(string t, ref int y)

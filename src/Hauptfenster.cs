@@ -16,10 +16,11 @@ namespace DruckManager
         bool wirklichBeenden;
 
         // Farben
-        static readonly Color Dunkel = Color.FromArgb(31, 59, 90);
-        static readonly Color Hell = Color.FromArgb(243, 244, 246);
-        static readonly Color Gruen = Color.FromArgb(20, 99, 47);
-        static readonly Color Orange = Color.FromArgb(160, 100, 0);
+        static readonly Color Dunkel = Design.Text;
+        static readonly Color Hell = Design.Grund;
+        static readonly Color Gruen = Design.Gruen;
+        static readonly Color Orange = Design.Orange;
+        ToolStripStatusLabel preisStatus;
 
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
@@ -61,6 +62,7 @@ namespace DruckManager
             {
                 string st = statusText;
                 if (st != null && st != statusLabel.Text) statusLabel.Text = st;
+                PreisStatusZeigen();
                 if (geaendert) { geaendert = false; Aktualisieren(); }
                 else if (bildNeu && Visible) { bildNeu = false; liste.Invalidate(); }
             };
@@ -85,40 +87,54 @@ namespace DruckManager
         // ------------------------------------------------------------ Aufbau
         void Baue()
         {
-            // Werkzeugleiste
-            leiste = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, BackColor = Dunkel, ForeColor = Color.White, Padding = new Padding(8, 6, 8, 6), RenderMode = ToolStripRenderMode.System };
-            var titel = new ToolStripLabel("3D-Druck-Manager") { Font = new Font("Segoe UI Semibold", 13f), ForeColor = Color.White, Margin = new Padding(0, 0, 18, 0) };
-            suche = new ToolStripTextBox { Width = 280, AutoSize = false };
-            suche.TextBox.Width = 280;
+            // Kopfleiste
+            leiste = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, BackColor = Design.Kopf, ForeColor = Design.KopfText, Padding = new Padding(14, 10, 14, 10), Renderer = new KopfRenderer(), AutoSize = true, Font = Design.Schrift(9.5f) };
+            var logo = new ToolStripLabel("◆") { Font = Design.Fett(14f), ForeColor = Design.Akzent, Margin = new Padding(0, 0, 6, 0) };
+            var titel = new ToolStripLabel("3D-Druck-Manager") { Font = Design.Fett(13f), ForeColor = Color.White, Margin = new Padding(0, 0, 26, 0) };
+            suche = new ToolStripTextBox { Width = 320, AutoSize = false, BorderStyle = BorderStyle.FixedSingle, Font = Design.Schrift(10f), Margin = new Padding(0, 2, 10, 2) };
+            suche.TextBox.Width = 320;
+            Design.Platzhalter(suche.TextBox, "Dateien und Projekte durchsuchen …");
             suche.TextChanged += (s, a) => FuelleListe();
-            sortierung = new ToolStripComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170 };
+            sortierung = new ToolStripComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, FlatStyle = FlatStyle.Flat, Font = Design.Schrift(9.5f) };
             sortierung.Items.AddRange(new object[] { "Neueste zuerst", "Name", "Verkaufspreis", "Druckzeit", "Gewicht" });
             sortierung.SelectedIndex = 0;
             sortierung.SelectedIndexChanged += (s, a) => FuelleListe();
-            var bDownloads = Knopf("⟳ Downloads prüfen", (s, a) => { int n = bib.DownloadsJetztPruefen(); statusLabel.Text = n == 0 ? "Keine neuen 3D-Dateien in Downloads" : n + " Datei(en) werden übernommen …"; });
-            var bSammlung = Knopf("📁 Sammlung öffnen", (s, a) => Process.Start("explorer.exe", "\"" + bib.Einst.Bibliothek + "\""));
-            var bEinst = Knopf("⚙ Einstellungen", (s, a) => EinstellungenZeigen());
-            statusLabel = new ToolStripLabel("") { Alignment = ToolStripItemAlignment.Right, ForeColor = Color.FromArgb(205, 216, 228) };
-            bUpdate = Knopf("⬆ Update installieren", (s, a) => UpdateInstallieren());
-            bUpdate.BackColor = Color.FromArgb(46, 140, 70); bUpdate.Visible = false;
-            leiste.Items.AddRange(new ToolStripItem[] { titel, new ToolStripLabel("Suchen:") { ForeColor = Color.White }, suche, new ToolStripLabel("  Sortieren:") { ForeColor = Color.White }, sortierung,
-                new ToolStripSeparator(), bDownloads, bSammlung, bEinst, bUpdate, statusLabel });
+            var bDownloads = Knopf("⟳  Downloads prüfen", (s, a) => { int n = bib.DownloadsJetztPruefen(); statusLabel.Text = n == 0 ? "Keine neuen 3D-Dateien in Downloads" : n + " Datei(en) werden übernommen …"; });
+            var bSammlung = Knopf("📁  Sammlung", (s, a) => Process.Start("explorer.exe", "\"" + bib.Einst.Bibliothek + "\""));
+            var bEinst = Knopf("⚙  Einstellungen", (s, a) => EinstellungenZeigen());
+            bUpdate = Knopf("⬆  Update installieren", (s, a) => UpdateInstallieren());
+            bUpdate.Tag = "akzent"; bUpdate.ForeColor = Color.White; bUpdate.Font = Design.Fett(9.5f); bUpdate.Visible = false;
+            foreach (ToolStripItem k in new ToolStripItem[] { bDownloads, bSammlung, bEinst, bUpdate }) k.Alignment = ToolStripItemAlignment.Right;
+            leiste.Items.AddRange(new ToolStripItem[] { logo, titel, suche, new ToolStripLabel("Sortieren") { ForeColor = Design.KopfLeise, Margin = new Padding(4, 0, 6, 0) }, sortierung,
+                bEinst, bSammlung, bDownloads, bUpdate });
+
+            // Statusleiste unten
+            var fuss = new StatusStrip { Renderer = new FussRenderer(), SizingGrip = false, Font = Design.Schrift(9f), Padding = new Padding(12, 3, 12, 3) };
+            statusLabel = new ToolStripStatusLabel("") { Spring = true, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Design.Leise };
+            preisStatus = new ToolStripStatusLabel("") { ForeColor = Design.Leise };
+            fuss.Items.AddRange(new ToolStripItem[] { statusLabel, preisStatus });
 
             // links: Projekte
-            projektListe = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, Font = new Font("Segoe UI", 10f) };
+            projektListe = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, Font = Design.Schrift(9.75f), DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 32, BackColor = Design.Flaeche };
+            projektListe.DrawItem += ProjektZeichnen;
             projektListe.SelectedIndexChanged += (s, a) => FuelleListe();
             var pm = new ContextMenuStrip();
             pm.Items.Add("Projekt umbenennen …", null, (s, a) => ProjektUmbenennen());
             pm.Items.Add("Ganzes Projekt mit Profil im Slicer öffnen", null, (s, a) => ProjektMitProfil(null));
             projektListe.ContextMenuStrip = pm;
-            var linksTitel = new Label { Text = "Projekte", Dock = DockStyle.Top, Height = 30, Font = new Font("Segoe UI Semibold", 10.5f), Padding = new Padding(8, 6, 0, 0), BackColor = Color.FromArgb(231, 235, 240) };
-            var links = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+            var linksTitel = new Label { Text = "PROJEKTE", Dock = DockStyle.Top, Height = 40, Font = Design.Fett(8.5f), ForeColor = Design.Leise, Padding = new Padding(14, 16, 0, 0), BackColor = Design.Flaeche };
+            var links = new Panel { Dock = DockStyle.Fill, BackColor = Design.Flaeche, Padding = new Padding(6, 0, 6, 6) };
             links.Controls.Add(projektListe); links.Controls.Add(linksTitel);
 
             // Mitte: Dateien mit Vorschaubildern
-            bilder = new ImageList { ImageSize = new Size(128, 128), ColorDepth = ColorDepth.Depth32Bit };
-            bilder.Images.Add(LeerBild());
-            liste = new ListView { Dock = DockStyle.Fill, View = View.LargeIcon, LargeImageList = bilder, VirtualMode = true, BorderStyle = BorderStyle.None, BackColor = Color.White, MultiSelect = true, HideSelection = false };
+            // die ImageList gibt nur die Kachelgroesse vor; die Vorschaubilder liegen in "vorschauen" und werden selbst gezeichnet
+            bilder = new ImageList { ImageSize = new Size(156, 186), ColorDepth = ColorDepth.Depth32Bit };
+            bilder.Images.Add(new Bitmap(156, 186));
+            vorschauen.Add(LeerBild());
+            liste = new ListView { Dock = DockStyle.Fill, View = View.LargeIcon, LargeImageList = bilder, VirtualMode = true, BorderStyle = BorderStyle.None, BackColor = Design.Grund, MultiSelect = true, HideSelection = false, OwnerDraw = true };
+            liste.DrawItem += KarteZeichnen;
+            liste.HandleCreated += (s, a) => Design.KachelAbstand(liste, 184, 226);
+            typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(liste, true, null);
             liste.RetrieveVirtualItem += Liste_RetrieveVirtualItem;
             liste.SelectedIndexChanged += (s, a) => AuswahlGeaendert();
             liste.VirtualItemsSelectionRangeChanged += (s, a) => AuswahlGeaendert();
@@ -135,21 +151,22 @@ namespace DruckManager
             liste.ContextMenuStrip = lm;
 
             // rechts: Details
-            details = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(14), AutoScroll = true };
+            details = new Panel { Dock = DockStyle.Fill, BackColor = Design.Flaeche, Padding = new Padding(14), AutoScroll = true };
             BaueDetails();
 
-            var splitRechts = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel2, SplitterWidth = 5, BackColor = Hell };
+            var splitRechts = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel2, SplitterWidth = 1, BackColor = Design.Rand };
             splitRechts.Panel1.Controls.Add(liste);
             splitRechts.Panel2.Controls.Add(details);
-            var splitLinks = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 5, BackColor = Hell };
+            var splitLinks = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 1, BackColor = Design.Rand };
             splitLinks.Panel1.Controls.Add(links);
             splitLinks.Panel2.Controls.Add(splitRechts);
             Controls.Add(splitLinks);
             Controls.Add(leiste);
+            Controls.Add(fuss);
             Load += (s, a) =>
             {
-                splitLinks.SplitterDistance = 260;
-                splitRechts.SplitterDistance = Math.Max(300, splitRechts.Width - 380);
+                splitLinks.SplitterDistance = 270;
+                splitRechts.SplitterDistance = Math.Max(300, splitRechts.Width - 390);
                 Aktualisieren();
             };
 
@@ -167,25 +184,26 @@ namespace DruckManager
 
         ToolStripButton Knopf(string text, EventHandler h)
         {
-            var k = new ToolStripButton(text) { ForeColor = Color.White, Margin = new Padding(4, 0, 4, 0) };
+            var k = new ToolStripButton(text) { ForeColor = Design.KopfText, Margin = new Padding(3, 0, 3, 0), Padding = new Padding(8, 4, 8, 4) };
             k.Click += h; return k;
         }
 
         Label Lab(int y, float size, FontStyle st, Color c, int h)
         {
-            var l = new Label { Left = 14, Top = y, Width = 340, Height = h, Font = new Font("Segoe UI", size, st), ForeColor = c, AutoSize = false };
+            if (c == Color.Black) c = Design.Text; else if (c == Color.DimGray) c = Design.Leise;
+            var l = new Label { Left = 14, Top = y, Width = 340, Height = h, Font = st == FontStyle.Bold ? Design.Fett(size) : new Font("Segoe UI", size, st), ForeColor = c, AutoSize = false };
             details.Controls.Add(l); return l;
         }
         Button Btn(string t, int y, EventHandler h, bool haupt)
         {
-            var b = new Button { Text = t, Left = 14, Top = y, Width = 340, Height = 34, FlatStyle = FlatStyle.Flat, BackColor = haupt ? Dunkel : Color.FromArgb(231, 235, 240), ForeColor = haupt ? Color.White : Color.Black, Cursor = Cursors.Hand };
-            b.FlatAppearance.BorderSize = 0;
+            var b = new Button { Text = t, Left = 14, Top = y, Width = 340, Height = 34 };
+            Design.Knopf(b, haupt);
             b.Click += h; details.Controls.Add(b); return b;
         }
 
         void BaueDetails()
         {
-            grossBild = new PictureBox { Left = 14, Top = 6, Width = 340, Height = 190, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(245, 245, 247) };
+            grossBild = new PictureBox { Left = 14, Top = 6, Width = 340, Height = 190, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Design.GrauHell };
             details.Controls.Add(grossBild);
             lName = Lab(202, 11.5f, FontStyle.Bold, Color.Black, 42);
             lProjekt = Lab(244, 9f, FontStyle.Regular, Color.DimGray, 20);
@@ -193,13 +211,13 @@ namespace DruckManager
             lQuelle = Lab(322, 8.5f, FontStyle.Italic, Orange, 30);
             lKosten = Lab(354, 9.5f, FontStyle.Regular, Color.Black, 72); lKosten.Width = 230;
             lKostenW = Lab(354, 9.5f, FontStyle.Regular, Color.Black, 72); lKostenW.Left = 244; lKostenW.Width = 110; lKostenW.TextAlign = ContentAlignment.TopRight;
-            var sepK = new Label { Left = 14, Top = 428, Width = 340, Height = 1, BackColor = Color.Gray }; details.Controls.Add(sepK);
+            var sepK = new Label { Left = 14, Top = 428, Width = 340, Height = 1, BackColor = Design.RandStark }; details.Controls.Add(sepK);
             lSelbst = Lab(432, 9.5f, FontStyle.Bold, Color.Black, 19); lSelbst.Width = 230;
             lSelbstW = Lab(432, 9.5f, FontStyle.Bold, Color.Black, 19); lSelbstW.Left = 244; lSelbstW.Width = 110; lSelbstW.TextAlign = ContentAlignment.TopRight;
             lAuf = Lab(451, 9.5f, FontStyle.Regular, Color.DimGray, 36); lAuf.Width = 230;
             lAufW = Lab(451, 9.5f, FontStyle.Regular, Color.DimGray, 36); lAufW.Left = 244; lAufW.Width = 110; lAufW.TextAlign = ContentAlignment.TopRight;
             lVerkaufTitel = Lab(490, 9f, FontStyle.Regular, Gruen, 18); lVerkaufTitel.Width = 250;
-            lVerkauf = Lab(508, 20f, FontStyle.Bold, Gruen, 40); lVerkauf.Width = 250;
+            lVerkauf = Lab(508, 21f, FontStyle.Bold, Gruen, 40); lVerkauf.Width = 250;
             lStueck = Lab(490, 8.5f, FontStyle.Regular, Color.DimGray, 18); lStueck.Left = 270; lStueck.Width = 84; lStueck.Text = "Stück/Druck"; lStueck.TextAlign = ContentAlignment.TopRight;
             nStueck = new NumericUpDown { Left = 294, Top = 512, Width = 60, Minimum = 1, Maximum = 200, Value = 1, TextAlign = HorizontalAlignment.Right };
             nStueck.ValueChanged += (s, a) => { if (!stueckSetzen && aktuell != null) ZeigeDetails(aktuell, true); };
@@ -207,9 +225,9 @@ namespace DruckManager
             details.Controls.Add(nStueck);
             lGesamt = Lab(550, 9.5f, FontStyle.Bold, Gruen, 20);
             lProjektPreis = Lab(570, 9f, FontStyle.Regular, Gruen, 20);
-            var trenn = new Label { Left = 14, Top = 594, Width = 340, Height = 1, BackColor = Color.LightGray }; details.Controls.Add(trenn);
-            var lDruck = Lab(600, 10f, FontStyle.Bold, Dunkel, 22); lDruck.Text = "Drucken";
-            cbProfil = new ComboBox { Left = 14, Top = 624, Width = 340, DropDownStyle = ComboBoxStyle.DropDownList };
+            var trenn = new Label { Left = 14, Top = 594, Width = 340, Height = 1, BackColor = Design.Rand }; details.Controls.Add(trenn);
+            var lDruck = Lab(602, 8.5f, FontStyle.Bold, Design.Leise, 20); lDruck.Text = "DRUCKEN";
+            cbProfil = new ComboBox { Left = 14, Top = 624, Width = 340, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat };
             foreach (var p in Profil.Alle) cbProfil.Items.Add(p.Name);
             cbProfil.SelectedIndexChanged += (s, a) => { if (cbProfil.SelectedIndex >= 0) lGrund.Text = Profil.Alle[cbProfil.SelectedIndex].Beschreibung + (vorschlagText.Length > 0 ? "\nVorschlag: " + vorschlagText : ""); };
             details.Controls.Add(cbProfil);
@@ -225,10 +243,86 @@ namespace DruckManager
         }
         string vorschlagText = "";
 
+        // ------------------------------------------------------------ Zeichnen
+        void ProjektZeichnen(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0) return;
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var b = new SolidBrush(Design.Flaeche)) g.FillRectangle(b, e.Bounds);
+            string eintrag = projektListe.Items[e.Index] as string ?? "";
+            bool sel = (e.State & DrawItemState.Selected) != 0;
+            var r = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 2, e.Bounds.Width - 8, e.Bounds.Height - 4);
+            if (sel) Design.FuelleRund(g, r, 6, Design.AkzentHell, null);
+            string name = eintrag, zahl = "";
+            if (eintrag.StartsWith(ALLE)) { name = "Alle Dateien"; lock (bib.Sperre) zahl = bib.Eintraege.Count.ToString(); }
+            else if (eintrag.StartsWith(NEU)) { name = "Neu (7 Tage)"; int i = eintrag.LastIndexOf('('); zahl = i > 0 ? eintrag.Substring(i + 1).TrimEnd(')') : ""; }
+            else { string p = ProjektVon(eintrag); if (p != eintrag) { zahl = eintrag.Substring(p.Length).Trim().Trim('(', ')'); name = p; } }
+            bool fest = eintrag.StartsWith("★");
+            var font = fest || sel ? Design.Fett(9.75f) : projektListe.Font;
+            int rechts = r.Right - 6;
+            if (zahl.Length > 0)
+                rechts -= Design.Plakette(g, zahl, Design.Schrift(8f), rechts, r.Y + (r.Height - 18) / 2, sel ? Design.Akzent : Design.GrauHell, sel ? Color.White : Design.Leise, true) + 6;
+            var tr = new Rectangle(r.X + 10, r.Y, rechts - r.X - 10, r.Height);
+            TextRenderer.DrawText(g, (fest ? (eintrag.StartsWith(ALLE) ? "▦  " : "✦  ") : "") + name, font, tr, sel ? Design.Akzent : Design.Text,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            if (eintrag.StartsWith(NEU)) using (var pen = new Pen(Design.Rand)) g.DrawLine(pen, r.X + 8, e.Bounds.Bottom - 1, r.Right - 8, e.Bounds.Bottom - 1);
+        }
+
+        void KarteZeichnen(object sender, DrawListViewItemEventArgs a)
+        {
+            a.DrawDefault = false;
+            int i = a.ItemIndex;
+            if (i < 0 || i >= sichtbar.Count) return;
+            var e = sichtbar[i];
+            var g = a.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var b = a.Bounds;
+            using (var hg = new SolidBrush(Design.Grund)) g.FillRectangle(hg, b);
+            var karte = new Rectangle(b.X + 6, b.Y + 4, Math.Min(b.Width, 180) - 12, Math.Max(b.Height, 214) - 8);
+            bool sel = liste.SelectedIndices.Contains(i);
+            Design.FuelleRund(g, karte, 10, sel ? Design.AkzentHell : Design.Flaeche, sel ? Design.Akzent : Design.Rand);
+            if (sel) using (var p = new Pen(Design.Akzent, 2f)) using (var pfad = Design.Rund(karte, 10)) g.DrawPath(p, pfad);
+            int bi = BildFuer(e);
+            int bx = karte.X + (karte.Width - 128) / 2, by = karte.Y + 10;
+            if (bi >= 0 && bi < vorschauen.Count) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(vorschauen[bi], bx, by, 128, 128); }
+            // Dateityp oben links
+            Design.Plakette(g, e.Endung, Design.Fett(7f), karte.X + 8, karte.Y + 8, Design.GrauHell, Design.Leise, false);
+            var nameR = new Rectangle(karte.X + 8, by + 132, karte.Width - 16, 34);
+            TextRenderer.DrawText(g, Path.GetFileNameWithoutExtension(e.Name), Design.Schrift(8.75f), nameR, Design.Text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
+            if (e.Quelle > 0)
+            {
+                bool schaetz = e.Quelle == 2;
+                string preis = (schaetz ? "≈ " : "") + Fmt.Eur(Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Verkauf);
+                var f = Design.Fett(8.5f);
+                int w = TextRenderer.MeasureText(g, preis, f, Size.Empty, TextFormatFlags.NoPadding).Width + 12;
+                Design.Plakette(g, preis, f, karte.X + (karte.Width - w) / 2, karte.Bottom - 26, schaetz ? Design.OrangeHell : Design.GruenHell, schaetz ? Design.Orange : Design.Gruen, false);
+            }
+            else if (!e.Analysiert)
+                TextRenderer.DrawText(g, "wird ausgewertet …", Design.Schrift(8f), new Rectangle(karte.X, karte.Bottom - 26, karte.Width, 20), Design.Leise, TextFormatFlags.HorizontalCenter);
+        }
+
+        int letzteOffen = -1;
+        void PreisStatusZeigen()
+        {
+            if (preisStatus == null) return;
+            string vs = bib.VirtuellStatus ?? "";
+            int offen = -1;
+            if (vs.StartsWith("slict")) { offen = bib.VirtuellOffen(); }
+            string t;
+            if (bib.Einst.VirtuellAus) t = "Preise: Hintergrund-Slicer aus";
+            else if (offen > 0) t = "⟳  Hintergrund-Slicer: noch " + offen + " Dateien";
+            else if (vs.Length > 0 && !vs.StartsWith("slict")) t = "Hintergrund-Slicer: " + vs;
+            else t = "✓  Preise aktuell";
+            if (t != preisStatus.Text) preisStatus.Text = t;
+            if (offen != letzteOffen) { letzteOffen = offen; liste.Invalidate(); }
+        }
+
         static Bitmap LeerBild()
         {
             var b = new Bitmap(128, 128);
-            using (var g = Graphics.FromImage(b)) g.Clear(Color.FromArgb(240, 242, 245));
+            using (var g = Graphics.FromImage(b)) g.Clear(Design.GrauHell);
             return b;
         }
 
@@ -315,9 +409,8 @@ namespace DruckManager
         {
             if (a.ItemIndex < 0 || a.ItemIndex >= sichtbar.Count) { a.Item = new ListViewItem(""); return; }
             var e = sichtbar[a.ItemIndex];
-            string text = e.Name;
-            if (e.Quelle > 0) text += "\n" + (e.Quelle == 2 ? "≈ " : "") + Fmt.Eur(Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Verkauf);
-            a.Item = new ListViewItem(text, BildFuer(e));
+            // fester Text, damit alle Kacheln gleich hoch sind (Name und Preis zeichnet KarteZeichnen)
+            a.Item = new ListViewItem(" ", 0);
         }
 
         // Vorschaubilder im Hintergrund laden, damit die Liste nie blockiert
@@ -368,13 +461,14 @@ namespace DruckManager
                 BeginInvokeSicher(() =>
                 {
                     if (bild == null) { bildAngefragt.Remove(pfad); return; }   // spaeter erneut versuchen (Bild noch nicht erzeugt)
-                    bilder.Images.Add(bild);
-                    bildIndex[pfad] = bilder.Images.Count - 1;
+                    vorschauen.Add(bild);
+                    bildIndex[pfad] = vorschauen.Count - 1;
                     bildNeu = true;
                 });
             }
         }
         bool bildNeu;
+        readonly List<Bitmap> vorschauen = new List<Bitmap>();
 
         void bildIndexEntfernen(Eintrag e) { bildIndex.Remove(bib.Bild(e)); bildAngefragt.Remove(bib.Bild(e)); }
 
@@ -625,7 +719,7 @@ namespace DruckManager
                     bib.SpeichereEinst();
                     bib.UeberwachungAn();
                     bib.BibliothekBeobachten();
-                    bildIndex.Clear(); bildAngefragt.Clear(); bilder.Images.Clear(); bilder.Images.Add(LeerBild());
+                    bildIndex.Clear(); bildAngefragt.Clear(); vorschauen.Clear(); vorschauen.Add(LeerBild());
                     var t = new System.Threading.Thread(() => { bib.Abgleichen(); bib.Speichern(); BeginInvokeSicher(Aktualisieren); bib.Anstossen(); });
                     t.IsBackground = true; t.Start();
                 }
