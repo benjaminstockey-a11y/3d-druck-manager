@@ -22,7 +22,7 @@ namespace DruckManager
         static readonly Color Orange = Design.Orange;
         ToolStripLabel preisStatus; ToolStripButton bMax;
         Lager lager; FilamentAnsicht filamentAnsicht; TeileAnsicht teileAnsicht; Control modellAnsicht;
-        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel sortLabel; Button bGedruckt;
+        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; ToolStripLabel sortLabel; Button bGedruckt;
 
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
@@ -52,8 +52,10 @@ namespace DruckManager
             lager = new Lager(bib);
             lager.Laden();
             lager.UiAufruf = a => { try { if (IsHandleCreated && InvokeRequired) Invoke(a); else a(); } catch (Exception) { a(); } };
+            lager.Meldung += m => BeginInvokeSicher(() => { statusLabel.Text = m; if (filamentAnsicht != null) filamentAnsicht.Aktualisieren(); });
             lager.FotoErkannt += (m, f) => BeginInvokeSicher(() =>
             {
+                PreisAbruf.Anstossen(lager, false);
                 tray.ShowBalloonTip(6000, "Filament-Foto eingelesen", m, ToolTipIcon.Info);
                 statusLabel.Text = m;
                 if (filamentAnsicht != null) filamentAnsicht.Aktualisieren();
@@ -104,6 +106,10 @@ namespace DruckManager
             var updTimer = new Timer { Interval = 60000 };
             updTimer.Tick += (s, a) => { updTimer.Interval = 6 * 3600 * 1000; UpdateSuchen(false); };
             updTimer.Start();
+            // Shops und Preise der Filamente: 20 s nach dem Start, danach alle 12 Stunden
+            var preisTimer = new Timer { Interval = 20000 };
+            preisTimer.Tick += (s, a) => { preisTimer.Interval = 12 * 3600 * 1000; PreisAbruf.Anstossen(lager, false); };
+            preisTimer.Start();
         }
 
         string gesehenText = ""; DateTime gesehenZeit;
@@ -176,7 +182,10 @@ namespace DruckManager
             foreach (ToolStripItem k in new ToolStripItem[] { bZu, bMax, bMin, bUpdate, preisStatus, statusLabel }) k.Alignment = ToolStripItemAlignment.Right;
             sortLabel = new ToolStripLabel("Sortieren") { ForeColor = Design.KopfLeise, Margin = new Padding(4, 0, 6, 0) };
             logo.Click += (s, a) => Ansicht(3); titel.Click += (s, a) => Ansicht(3);
-            leiste.Items.AddRange(new ToolStripItem[] { burger, logo, titel, navStart, navModelle, navFilament, navTeile, suche, sortLabel, sortierung,
+            seite = new ToolStripLabel("") { ForeColor = Design.KopfLeise, Font = Design.Schrift(11f), Margin = new Padding(0, 0, 22, 0) };
+            titel.Margin = new Padding(0, 0, 10, 0);
+            titel.ToolTipText = logo.ToolTipText = "Zur Startseite";
+            leiste.Items.AddRange(new ToolStripItem[] { burger, logo, titel, seite, suche, sortLabel, sortierung,
                 bZu, bMax, bMin, bUpdate, preisStatus, statusLabel });
             leiste.Padding = new Padding(10, 6, 0, 6);
             FensterZiehen(leiste);
@@ -430,6 +439,7 @@ namespace DruckManager
         {
             modellAnsicht.Visible = n == 0; filamentAnsicht.Visible = n == 1; teileAnsicht.Visible = n == 2; startAnsicht.Visible = n == 3;
             if (n == 3) StartZahlen();
+            if (seite != null) seite.Text = n == 0 ? "›  Modelle" : n == 1 ? "›  Filament" : n == 2 ? "›  Ersatzteile && Zubehör" : "";
             navStart.Tag = n == 3 ? "aktiv" : null; navStart.ForeColor = n == 3 ? Color.White : Design.KopfLeise;
             var navs = new[] { navModelle, navFilament, navTeile };
             for (int i = 0; i < navs.Length; i++) { navs[i].Tag = i == n ? "aktiv" : null; navs[i].ForeColor = i == n ? Color.White : Design.KopfLeise; }

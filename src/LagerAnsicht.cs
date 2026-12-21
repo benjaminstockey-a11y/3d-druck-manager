@@ -94,6 +94,11 @@ namespace DruckManager
             tabelle.CellEndEdit += (s, a) =>
             {
                 lager.Speichern(); Aktualisieren();
+                if (a.ColumnIndex >= 0 && a.RowIndex >= 0 && tabelle.Rows[a.RowIndex].DataBoundItem is Filament)
+                {
+                    string sp = tabelle.Columns[a.ColumnIndex].DataPropertyName;
+                    if (sp == "Hersteller" || sp == "Material" || sp == "Farbe" || sp == "Rollengewicht") PreisAbruf.Anstossen(lager, false);
+                }
                 if (a.ColumnIndex >= 0 && tabelle.Columns[a.ColumnIndex].DataPropertyName == "Gewogen")
                 {
                     var f = tabelle.Rows[a.RowIndex].DataBoundItem as Filament;
@@ -216,6 +221,7 @@ namespace DruckManager
             });
             Knopf("Rest leer", false, (s, a) => { var f = Auswahl<Filament>(); if (f != null) { f.Angebrochen = 0; Neu(lager.Filamente, f); } });
             { Button b = null; b = Knopf("🛒  Shop öffnen", false, (s, a) => ShopOeffnen(b)); }
+            Knopf("⟳  Preise abrufen", false, (s, a) => PreisAbruf.Anstossen(lager, true));
             Knopf("Löschen", false, (s, a) =>
             {
                 var f = Auswahl<Filament>(); if (f == null) return;

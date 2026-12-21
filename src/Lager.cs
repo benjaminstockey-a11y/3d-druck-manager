@@ -40,7 +40,11 @@ namespace DruckManager
         [DisplayName("Shop-Link")] public string Link { get; set; }
         [DisplayName("Notiz")] public string Notiz { get; set; }
 
-        public Filament() { Hersteller = ""; Material = "PLA"; Farbe = ""; Duese = ""; Bett = ""; Rollengewicht = 1000; Mindest = 1; Link = ""; Notiz = ""; }
+        public Filament() { Hersteller = ""; Material = "PLA"; Farbe = ""; Duese = ""; Bett = ""; Rollengewicht = 1000; Leerspule = StandardLeerspule; Mindest = 1; Link = ""; Notiz = ""; AutoSig = ""; }
+        public const double StandardLeerspule = 215;   // Gewicht einer leeren Spule (g)
+        // fuer den automatischen Shop-/Preisabruf (nicht in der Tabelle)
+        [Browsable(false)] public string AutoSig { get; set; }
+        [Browsable(false)] public DateTime AutoZeit { get; set; }
 
         [ScriptIgnore, DisplayName("Bestand")]
         public string Bestand { get { return Fmt.Gramm(Voll * Rollengewicht + Angebrochen); } }
@@ -109,7 +113,11 @@ namespace DruckManager
                 if (!File.Exists(Datei)) return;
                 var d = Js().Deserialize<LagerDatei>(File.ReadAllText(Datei, Encoding.UTF8));
                 if (d == null) return;
-                foreach (var f in d.Filamente ?? new List<Filament>()) Filamente.Add(f);
+                foreach (var f in d.Filamente ?? new List<Filament>())
+                {
+                    if (f.Leerspule <= 0) f.Leerspule = Filament.StandardLeerspule;
+                    Filamente.Add(f);
+                }
                 foreach (var t in d.Teile ?? new List<Teil>()) Teile.Add(t);
                 LetzteSorte = d.LetzteSorte ?? "";
             }
@@ -253,6 +261,9 @@ namespace DruckManager
         // Aenderungen an den BindingLists muessen im UI-Thread passieren
         public Action<Action> UiAufruf;
         void Ui(Action a) { var u = UiAufruf; if (u != null) u(a); else a(); }
+        public void UiAufrufSicher(Action a) { Ui(a); }
+        public event Action<string> Meldung;
+        public void Melden(string m) { var h = Meldung; if (h != null) h(m); }
 
         // ---------------- Texterkennung: Google Cloud Vision (mit Schluessel) oder Windows-Texterkennung
         public string TextAusBild(string bild)
