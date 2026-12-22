@@ -947,9 +947,18 @@ namespace DruckManager
         }
 
         // ---------------- E-Mail: mit Anhang ueber das Standard-Mailprogramm (MAPI, z. B. Outlook/Thunderbird), sonst mailto + PDF in der Zwischenablage
+        public static Lager LagerRef;   // fuer den Versand ueber den eigenen Server
+
         public static void Email(IWin32Window owner, AngebotDaten a)
         {
             if (!PdfDa(owner, a)) return;
+            // bevorzugt direkt aus dem Programm ueber den eigenen Google-Server (mit Anhang)
+            if (LagerRef != null && LagerRef.ServerDa)
+            {
+                string zu = MailAusKunde(a);
+                AnfragenDienst.AntwortDialog(owner, LagerRef, null, zu, a.KundeKurz, a.Pdf, (a.IstRechnung ? "Rechnung " : "Angebot ") + a.Nr + " – " + Absender(a), Nachricht(a));
+                return;
+            }
             string mail = MailAusKunde(a);
             mail = Eingabe(owner, "Per E-Mail senden", "E-Mail-Adresse des Kunden:", mail);
             if (mail == null) return;

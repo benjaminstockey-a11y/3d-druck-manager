@@ -10,7 +10,7 @@ namespace DruckManager
     public class StartAnsicht : Panel
     {
         public readonly Kachel Modelle, Filament, Teile;
-        public readonly Kachel Downloads, Sammlung, Einstellungen, Warteschlange, Historie, Wartung, Angebote, Rechnungen;
+        public readonly Kachel Downloads, Sammlung, Einstellungen, Warteschlange, Historie, Wartung, Angebote, Rechnungen, Anfragen;
         readonly Label titel, unter;
 
         public StartAnsicht()
@@ -25,6 +25,7 @@ namespace DruckManager
             Warteschlange = new Kachel("📋", "Druck-Warteschlange", "Vorgemerkte Drucke, Zeit und Kosten", false);
             Historie = new Kachel("📈", "Historie & Statistik", "Was wann gedruckt wurde", false);
             Wartung = new Kachel("🛠", "Wartung", "Düse, Riemen, Schmieren – nach Druckstunden", false);
+            Anfragen = new Kachel("📥", "Anfragen", "Von deiner QR-Seite, antworten", false);
             Angebote = new Kachel("📄", "Angebote", "Erstellen, bearbeiten, Status", false);
             Rechnungen = new Kachel("🧾", "Rechnungen", "Aus Angeboten, bezahlt, überfällig", false);
             Downloads = new Kachel("⟳", "Downloads prüfen", "Neue 3D-Dateien übernehmen", false);
@@ -34,7 +35,7 @@ namespace DruckManager
             foreach (var k in Alle()) Controls.Add(k);
         }
 
-        IEnumerable<Kachel> Alle() { return new[] { Modelle, Filament, Teile, Warteschlange, Historie, Wartung, Angebote, Rechnungen, Downloads, Sammlung, Einstellungen }; }
+        IEnumerable<Kachel> Alle() { return new[] { Modelle, Filament, Teile, Warteschlange, Historie, Wartung, Anfragen, Angebote, Rechnungen, Downloads, Sammlung, Einstellungen }; }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
@@ -56,8 +57,8 @@ namespace DruckManager
                 gross[i].Bounds = new Rectangle(x0 + sp * (kb + abst), y + ze * (176 + abst), kb, 176);
             }
             y += ((gross.Length + spalten - 1) / spalten) * (176 + abst) + 8;
-            var klein = new[] { Warteschlange, Historie, Wartung, Angebote, Rechnungen, Downloads, Sammlung, Einstellungen };
-            int sk = spalten == 1 ? 1 : 4, kk = (breite - abst * (sk - 1)) / sk;
+            var klein = new[] { Anfragen, Angebote, Rechnungen, Warteschlange, Historie, Wartung, Downloads, Sammlung, Einstellungen };
+            int sk = spalten == 1 ? 1 : 3, kk = (breite - abst * (sk - 1)) / sk;
             for (int i = 0; i < klein.Length; i++)
             {
                 int sp = i % sk, ze = i / sk;

@@ -22,7 +22,7 @@ namespace DruckManager
         static readonly Color Orange = Design.Orange;
         ToolStripLabel preisStatus; ToolStripButton bMax;
         Lager lager; FilamentAnsicht filamentAnsicht; TeileAnsicht teileAnsicht; Control modellAnsicht;
-        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; WarteschlangeAnsicht warteAnsicht; HistorieAnsicht histAnsicht; WartungAnsicht wartAnsicht; AngeboteAnsicht angAnsicht; RechnungenAnsicht reAnsicht; Button bWarte, bAngebot; ToolStripLabel sortLabel; Button bGedruckt;
+        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; WarteschlangeAnsicht warteAnsicht; HistorieAnsicht histAnsicht; WartungAnsicht wartAnsicht; AngeboteAnsicht angAnsicht; RechnungenAnsicht reAnsicht; AnfragenAnsicht anfAnsicht; Button bWarte, bAngebot; ToolStripLabel sortLabel; Button bGedruckt;
 
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
@@ -129,6 +129,35 @@ namespace DruckManager
             // neue oder geaenderte Sorte (Handy, Foto, "Neue Sorte", Bearbeiten): Shops und Preis gleich holen
             var preisNeu = new Timer { Interval = 2500 };
             preisNeu.Tick += (s, a) => { preisNeu.Stop(); PreisAbruf.Anstossen(lager, false); };
+            // Kundenanfragen alle 10 Minuten abholen, bei neuen eine Meldung
+            var anfTimer = new Timer { Interval = 15000 };
+            anfTimer.Tick += (s, a) =>
+            {
+                anfTimer.Interval = 10 * 60 * 1000;
+                if (!lager.ServerDa) return;
+                new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        var l = AnfragenDienst.Abrufen(lager);
+                        var gesehen = new HashSet<string>((bib.Einst.AnfragenGesehen ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries));
+                        var neu = l.Where(x => x.Status == "neu" && !gesehen.Contains(x.Nr)).ToList();
+                        BeginInvokeSicher(() =>
+                        {
+                            if (neu.Count > 0)
+                            {
+                                tray.ShowBalloonTip(10000, neu.Count == 1 ? "Neue Anfrage von " + neu[0].Name : neu.Count + " neue Anfragen",
+                                    neu.Count == 1 ? (neu[0].Was ?? "").Replace("\n", " ").Substring(0, Math.Min(120, (neu[0].Was ?? "").Length)) : string.Join(", ", neu.Select(x => x.Name)), ToolTipIcon.Info);
+                                bib.Einst.AnfragenGesehen = string.Join(";", l.Select(x => x.Nr));
+                                bib.SpeichereEinst();
+                            }
+                            if (startAnsicht.Visible) StartZahlen();
+                        });
+                    }
+                    catch (Exception) { }
+                }) { IsBackground = true }.Start();
+            };
+            anfTimer.Start();
             // Handy-Bestandsseite aktuell halten (nur wenn sie einmal eingerichtet wurde)
             var handyTimer = new Timer { Interval = 45000 };
             handyTimer.Tick += (s, a) =>
@@ -202,6 +231,7 @@ namespace DruckManager
             menue("📋   Druck-Warteschlange", (s, a) => Ansicht(4));
             menue("📈   Historie && Statistik", (s, a) => Ansicht(5));
             menue("🛠   Wartung", (s, a) => Ansicht(6));
+            menue("📥   Anfragen", (s, a) => Ansicht(9));
             menue("📄   Angebote", (s, a) => Ansicht(7));
             menue("🧾   Rechnungen", (s, a) => Ansicht(8));
             burger.DropDownItems.Add(new ToolStripSeparator());
@@ -316,11 +346,14 @@ namespace DruckManager
             wartAnsicht = new WartungAnsicht(lager) { Visible = false };
             angAnsicht = new AngeboteAnsicht(lager, bib) { Visible = false };
             reAnsicht = new RechnungenAnsicht(lager, bib) { Visible = false };
+            anfAnsicht = new AnfragenAnsicht(lager, bib) { Visible = false };
+            startAnsicht.Anfragen.Click += (s, a) => Ansicht(9);
+            AngebotSenden.LagerRef = lager;
             startAnsicht.Rechnungen.Click += (s, a) => Ansicht(8);
             startAnsicht.Angebote.Click += (s, a) => Ansicht(7);
             var inhalt = new Panel { Dock = DockStyle.Fill };
             inhalt.Controls.Add(startAnsicht);
-            inhalt.Controls.Add(warteAnsicht); inhalt.Controls.Add(histAnsicht); inhalt.Controls.Add(wartAnsicht); inhalt.Controls.Add(angAnsicht); inhalt.Controls.Add(reAnsicht);
+            inhalt.Controls.Add(warteAnsicht); inhalt.Controls.Add(histAnsicht); inhalt.Controls.Add(wartAnsicht); inhalt.Controls.Add(angAnsicht); inhalt.Controls.Add(reAnsicht); inhalt.Controls.Add(anfAnsicht);
             inhalt.Controls.Add(splitLinks); inhalt.Controls.Add(filamentAnsicht); inhalt.Controls.Add(teileAnsicht);
             Controls.Add(inhalt);
             Controls.Add(leiste);
@@ -542,20 +575,23 @@ namespace DruckManager
             startAnsicht.Angebote.Info(offeneAng > 0 ? offeneAng + " offen" : "", "");
             var reOffen = AngebotSpeicher.Alle("Rechnung").Where(x => x.Status == "offen").ToList();
             int reUeber = reOffen.Count(x => x.Ueberfaellig);
+            int anfNeu = AnfragenDienst.Letzte.Count(x => x.Status == "neu");
+            startAnsicht.Anfragen.Info(AnfragenDienst.Letzte.Count > 0 ? AnfragenDienst.Letzte.Count + " gesamt" : "", anfNeu > 0 ? "● " + anfNeu + " neu" : "");
             startAnsicht.Rechnungen.Info(reOffen.Count > 0 ? reOffen.Count + " offen" : "", reUeber > 0 ? "⚠ " + reUeber + " überfällig" : "");
         }
 
         void Ansicht(int n)
         {
             modellAnsicht.Visible = n == 0; filamentAnsicht.Visible = n == 1; teileAnsicht.Visible = n == 2; startAnsicht.Visible = n == 3;
-            warteAnsicht.Visible = n == 4; histAnsicht.Visible = n == 5; wartAnsicht.Visible = n == 6; angAnsicht.Visible = n == 7; reAnsicht.Visible = n == 8;
+            warteAnsicht.Visible = n == 4; histAnsicht.Visible = n == 5; wartAnsicht.Visible = n == 6; angAnsicht.Visible = n == 7; reAnsicht.Visible = n == 8; anfAnsicht.Visible = n == 9;
+            if (n == 9) anfAnsicht.Aktualisieren();
             if (n == 8) reAnsicht.Aktualisieren();
             if (n == 7) angAnsicht.Aktualisieren();
             if (n == 3) StartZahlen();
             if (n == 4) warteAnsicht.Aktualisieren();
             if (n == 5) histAnsicht.Aktualisieren();
             if (n == 6) wartAnsicht.Aktualisieren();
-            if (seite != null) seite.Text = n == 0 ? "›  Modelle" : n == 1 ? "›  Filament" : n == 2 ? "›  Ersatzteile && Zubehör" : n == 4 ? "›  Druck-Warteschlange" : n == 5 ? "›  Historie && Statistik" : n == 6 ? "›  Wartung" : n == 7 ? "›  Angebote" : n == 8 ? "›  Rechnungen" : "";
+            if (seite != null) seite.Text = n == 0 ? "›  Modelle" : n == 1 ? "›  Filament" : n == 2 ? "›  Ersatzteile && Zubehör" : n == 4 ? "›  Druck-Warteschlange" : n == 5 ? "›  Historie && Statistik" : n == 6 ? "›  Wartung" : n == 7 ? "›  Angebote" : n == 8 ? "›  Rechnungen" : n == 9 ? "›  Anfragen" : "";
             navStart.Tag = n == 3 ? "aktiv" : null; navStart.ForeColor = n == 3 ? Color.White : Design.KopfLeise;
             var navs = new[] { navModelle, navFilament, navTeile };
             for (int i = 0; i < navs.Length; i++) { navs[i].Tag = i == n ? "aktiv" : null; navs[i].ForeColor = i == n ? Color.White : Design.KopfLeise; }

@@ -27,6 +27,9 @@ function doPost(e) {
     if (ev === 'ocr') return out({ ok: true, text: googleOcr(foto(d.b64), mime(d.mime)) });
     if (ev === 'ping') return out({ ok: true });
     if (ev === 'bestand') return out(bestandSetzen(d));
+    if (ev === 'a_liste') return out(anfragenListe());
+    if (ev === 'a_setzen') return out(anfrageSetzen(d));
+    if (ev === 'a_antwort') return out(anfrageAntworten(d));
     return out({ ok: false, error: 'Unbekannte Anfrage.' });
   } catch (x) {
     return out({ ok: false, error: x.message });
@@ -365,7 +368,7 @@ function anfrage(d) {
   try {
     const props = PropertiesService.getScriptProperties();
     const liste = JSON.parse(props.getProperty('anfragen') || '[]');
-    liste.unshift({ nr: nr, zeit: Date.now(), name: name, mail: mail, tel: tel, was: was.slice(0, 1500), menge: menge, farbe: farbe, termin: termin, uebergabe: uebergabe, anh: anh.length });
+    liste.unshift({ nr: nr, status: 'neu', zeit: Date.now(), name: name, mail: mail, tel: tel, was: was.slice(0, 1500), menge: menge, farbe: farbe, termin: termin, uebergabe: uebergabe, anh: anh.length });
     while (JSON.stringify(liste).length > 8500 && liste.length > 1) liste.pop();
     props.setProperty('anfragen', JSON.stringify(liste.slice(0, 50)));
   } catch (x) { }
@@ -381,4 +384,46 @@ function anfrage(d) {
   c.put('a_std', String(stunde + 1), 3600);
   c.put(wer, String(je + 1), 3600);
   return { ok: true, nr: nr };
+}
+
+
+// ------------------------------------------------------------------ Anfragen fürs Programm (mit Schlüssel)
+function anfragenLesen() { return JSON.parse(PropertiesService.getScriptProperties().getProperty('anfragen') || '[]'); }
+function anfragenSchreiben(l) {
+  while (JSON.stringify(l).length > 8500 && l.length > 1) l.pop();
+  PropertiesService.getScriptProperties().setProperty('anfragen', JSON.stringify(l));
+}
+function anfragenListe() { return { ok: true, anfragen: anfragenLesen() }; }
+
+// status: neu | beantwortet | erledigt | loeschen
+function anfrageSetzen(d) {
+  const l = anfragenLesen(), nr = kurz(d.nr, 40), st = kurz(d.status, 20);
+  const i = l.findIndex(function (a) { return a.nr === nr; });
+  if (i < 0) return { ok: false, error: 'Anfrage nicht gefunden.' };
+  if (st === 'loeschen') l.splice(i, 1); else { l[i].status = st; if (d.hinweis !== undefined) l[i].hinweis = kurz(d.hinweis, 60); }
+  anfragenSchreiben(l);
+  return { ok: true };
+}
+
+// Antwort an den Kunden; Absender ist das Google-Konto dieses Skripts, Antworten des Kunden gehen an ANFRAGE_AN
+function anfrageAntworten(d) {
+  const an = kurz(d.an, 120);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(an)) return { ok: false, error: 'Keine gültige E-Mail-Adresse.' };
+  const betreff = kurz(d.betreff, 200) || 'Ihre Anfrage bei Ben\'s 3D Studio';
+  const text = kurz(d.text, 20000);
+  if (text.length < 2) return { ok: false, error: 'Bitte einen Text schreiben.' };
+  const opt = { to: an, subject: betreff, body: text, name: "Ben's 3D Studio", replyTo: ANFRAGE_AN, bcc: d.kopie ? ANFRAGE_AN : undefined };
+  if (!opt.bcc) delete opt.bcc;
+  const anh = [];
+  (Array.isArray(d.dateien) ? d.dateien : []).slice(0, 3).forEach(function (f) {
+    const b64 = String(f && f.b64 || '').replace(/\s/g, '');
+    if (b64 && b64.length < 14000000) anh.push(Utilities.newBlob(Utilities.base64Decode(b64), kurz(f.mime, 80) || 'application/pdf', kurz(f.name, 120) || 'Angebot.pdf'));
+  });
+  if (anh.length) opt.attachments = anh;
+  MailApp.sendEmail(opt);
+  if (d.nr) {
+    const l = anfragenLesen(), i = l.findIndex(function (a) { return a.nr === d.nr; });
+    if (i >= 0) { l[i].status = 'beantwortet'; l[i].antwort = Date.now(); anfragenSchreiben(l); }
+  }
+  return { ok: true };
 }
