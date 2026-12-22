@@ -403,11 +403,13 @@ namespace DruckManager
                 y += 70;
                 var ok = new Button { Text = istNeu ? "📄  PDF erstellen" : "💾  Speichern + PDF", Left = 560, Top = y, Width = 150, Height = 34, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
                 var ab = new Button { Text = "Abbrechen", Left = 716, Top = y, Width = 110, Height = 34, DialogResult = DialogResult.Cancel, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
-                Design.Knopf(ok, true); Design.Knopf(ab, false);
-                d.Controls.Add(ok); d.Controls.Add(ab); d.CancelButton = ab;
+                var bMail = new Button { Text = "✉  PDF + E-Mail", Left = 254, Top = y, Width = 145, Height = 34, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
+                var bWa = new Button { Text = "💬  PDF + WhatsApp", Left = 405, Top = y, Width = 149, Height = 34, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
+                Design.Knopf(ok, true); Design.Knopf(ab, false); Design.Knopf(bMail, false); Design.Knopf(bWa, false);
+                d.Controls.Add(ok); d.Controls.Add(ab); d.Controls.Add(bMail); d.Controls.Add(bWa); d.CancelButton = ab;
                 d.Height = y + 90;
                 rechnen();
-                ok.Click += (s, a) =>
+                Action<int> speichern = modus =>
                 {
                     g.EndEdit(); rechnen();
                     try
@@ -439,12 +441,17 @@ namespace DruckManager
                         if (istNeu) st.AngebotNummer = nr;
                         bib.SpeichereEinst();
                         erstellt = true;
-                        try { Process.Start(new ProcessStartInfo(pfad) { UseShellExecute = true }); } catch (Exception) { }
+                        if (modus == 1) AngebotSenden.Email(d, daten);
+                        else if (modus == 2) AngebotSenden.WhatsApp(d, daten);
+                        else try { Process.Start(new ProcessStartInfo(pfad) { UseShellExecute = true }); } catch (Exception) { }
                         d.DialogResult = DialogResult.OK;
                     }
                     catch (IOException ex) { MessageBox.Show(d, "Die PDF ist vermutlich noch geöffnet – bitte schließen und erneut speichern.\n\n" + ex.Message, "Angebot"); }
                     catch (Exception ex) { MessageBox.Show(d, "Angebot konnte nicht erstellt werden: " + ex.Message, "Angebot"); }
                 };
+                ok.Click += (s, a) => speichern(0);
+                bMail.Click += (s, a) => speichern(1);
+                bWa.Click += (s, a) => speichern(2);
                 d.ShowDialog(owner);
             }
             return erstellt;
@@ -617,6 +624,172 @@ namespace DruckManager
         public static void Loeschen(string nr)
         {
             var l = Alle(); l.RemoveAll(x => string.Equals(x.Nr, nr, StringComparison.OrdinalIgnoreCase)); Schreiben(l);
+        }
+    }
+
+    // ------------------------------------------------------------------ Angebot verschicken
+    public static class AngebotSenden
+    {
+        static string Absender(AngebotDaten a)
+        {
+            return ((a.Absender ?? "").Replace("\r", "").Split('\n').FirstOrDefault(x => x.Trim().Length > 0) ?? "Ben's 3D Studio").Trim();
+        }
+
+        static string Anrede(AngebotDaten a)
+        {
+            string k = a.KundeKurz;
+            return k.Length > 0 && !k.Contains("@") && !k.Any(char.IsDigit) ? "Hallo " + k + "," : "Hallo,";
+        }
+
+        public static string Nachricht(AngebotDaten a)
+        {
+            return Anrede(a) + "\n\nanbei erhalten Sie mein Angebot " + a.Nr + " über " + Fmt.Eur(a.Summe) + ". Es ist " + Math.Max(1, a.Tage) + " Tage gültig.\n\n"
+                + "Bei Fragen melden Sie sich gern.\n\nViele Grüße\n" + Absender(a) + "\n" + Angebot.EMAIL;
+        }
+
+        static string Suche(string text, string muster)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(text ?? "", muster);
+            return m.Success ? m.Value.Trim() : "";
+        }
+
+        public static string MailAusKunde(AngebotDaten a) { return Suche(a.Kunde, @"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"); }
+
+        // Telefonnummer international ohne + (z. B. 4917612345678)
+        public static string TelefonInternational(string roh)
+        {
+            string t = new string((roh ?? "").Where(c => char.IsDigit(c) || c == '+').ToArray());
+            if (t.StartsWith("+")) return t.Substring(1).Replace("+", "");
+            if (t.StartsWith("00")) return t.Substring(2);
+            if (t.StartsWith("0")) return "49" + t.Substring(1);
+            return t;
+        }
+
+        public static string TelefonAusKunde(AngebotDaten a)
+        {
+            foreach (var z in (a.Kunde ?? "").Replace("\r", "").Split('\n'))
+            {
+                if (z.Contains("@")) continue;
+                string t = Suche(z, @"(\+|00)?[0-9][0-9 /()\-]{6,}[0-9]");
+                if (new string(t.Where(char.IsDigit).ToArray()).Length >= 7 && !System.Text.RegularExpressions.Regex.IsMatch(z, @"^\s*\d{5}\s+\D")) return t;
+            }
+            return "";
+        }
+
+        static string Eingabe(IWin32Window owner, string titel, string frage, string vorgabe)
+        {
+            using (var f = new Form { Text = titel, Width = 440, Height = 170, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false, Font = Design.Schrift(10f), BackColor = Design.Flaeche })
+            {
+                var l = new Label { Left = 14, Top = 12, Width = 400, Height = 22, Text = frage };
+                var t = new TextBox { Left = 14, Top = 38, Width = 396, Text = vorgabe ?? "" };
+                var ok = new Button { Text = "OK", Left = 230, Top = 76, Width = 86, Height = 32, DialogResult = DialogResult.OK };
+                var ab = new Button { Text = "Abbrechen", Left = 324, Top = 76, Width = 86, Height = 32, DialogResult = DialogResult.Cancel };
+                Design.Knopf(ok, true); Design.Knopf(ab, false);
+                f.Controls.AddRange(new Control[] { l, t, ok, ab }); f.AcceptButton = ok; f.CancelButton = ab;
+                return f.ShowDialog(owner) == DialogResult.OK ? t.Text.Trim() : null;
+            }
+        }
+
+        static bool PdfDa(IWin32Window owner, AngebotDaten a)
+        {
+            if (!string.IsNullOrEmpty(a.Pdf) && File.Exists(a.Pdf)) return true;
+            MessageBox.Show(owner, "Die PDF zu diesem Angebot gibt es nicht mehr – bitte zuerst mit „Bearbeiten“ neu speichern.", "Angebot senden");
+            return false;
+        }
+
+        static void InZwischenablage(string pfad)
+        {
+            try { var l = new System.Collections.Specialized.StringCollection(); l.Add(pfad); Clipboard.SetFileDropList(l); } catch (Exception) { }
+        }
+
+        static void ImOrdnerZeigen(string pfad)
+        {
+            try { Process.Start("explorer.exe", "/select,\"" + pfad + "\""); } catch (Exception) { }
+        }
+
+        // ---------------- WhatsApp: Chat oeffnen, Text vorbelegt, PDF liegt in der Zwischenablage (Strg+V)
+        public static void WhatsApp(IWin32Window owner, AngebotDaten a)
+        {
+            if (!PdfDa(owner, a)) return;
+            string tel = TelefonAusKunde(a);
+            tel = Eingabe(owner, "Per WhatsApp senden", "Handynummer des Kunden (leer = Kontakt in WhatsApp selbst wählen):", tel);
+            if (tel == null) return;
+            string nr = TelefonInternational(tel);
+            string text = Uri.EscapeDataString(Nachricht(a));
+            InZwischenablage(a.Pdf);
+            bool ok = false;
+            try { Process.Start(new ProcessStartInfo("whatsapp://send?" + (nr.Length > 0 ? "phone=" + nr + "&" : "") + "text=" + text) { UseShellExecute = true }); ok = true; } catch (Exception) { }
+            if (!ok)
+                try { Process.Start(new ProcessStartInfo(nr.Length > 0 ? "https://wa.me/" + nr + "?text=" + text : "https://web.whatsapp.com/send?text=" + text) { UseShellExecute = true }); ok = true; } catch (Exception) { }
+            MessageBox.Show(owner, (ok ? "WhatsApp wird geöffnet, der Text steht schon im Chat.\n\n" : "WhatsApp ließ sich nicht öffnen.\n\n")
+                + "Die PDF liegt in der Zwischenablage: im Chat einfach Strg+V drücken und senden.", "Per WhatsApp senden", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        // ---------------- E-Mail: mit Anhang ueber das Standard-Mailprogramm (MAPI, z. B. Outlook/Thunderbird), sonst mailto + PDF in der Zwischenablage
+        public static void Email(IWin32Window owner, AngebotDaten a)
+        {
+            if (!PdfDa(owner, a)) return;
+            string mail = MailAusKunde(a);
+            mail = Eingabe(owner, "Per E-Mail senden", "E-Mail-Adresse des Kunden:", mail);
+            if (mail == null) return;
+            string betreff = "Angebot " + a.Nr + " – " + Absender(a);
+            string text = Nachricht(a);
+            int r = Mapi.Senden(owner, mail, betreff, text, a.Pdf);
+            if (r == 0 || r == 1) return; // gesendet bzw. vom Nutzer abgebrochen
+            InZwischenablage(a.Pdf);
+            try
+            {
+                Process.Start(new ProcessStartInfo("mailto:" + Uri.EscapeDataString(mail) + "?subject=" + Uri.EscapeDataString(betreff) + "&body=" + Uri.EscapeDataString(text)) { UseShellExecute = true });
+                MessageBox.Show(owner, "Die E-Mail ist vorbereitet. Dein Mailprogramm kann Anhänge nicht automatisch übernehmen –\ndie PDF liegt in der Zwischenablage: in der E-Mail Strg+V drücken (oder aus dem geöffneten Ordner hineinziehen).", "Per E-Mail senden", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ImOrdnerZeigen(a.Pdf);
+            }
+            catch (Exception ex) { MessageBox.Show(owner, "Es ist kein E-Mail-Programm eingerichtet: " + ex.Message, "Per E-Mail senden"); ImOrdnerZeigen(a.Pdf); }
+        }
+
+        static class Mapi
+        {
+            [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Ansi)]
+            class MapiMessage
+            {
+                public int reserved; public string subject; public string noteText; public string messageType; public string dateReceived; public string conversationID;
+                public int flags; public IntPtr originator; public int recipCount; public IntPtr recips; public int fileCount; public IntPtr files;
+            }
+            [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Ansi)]
+            class MapiRecipDesc { public int reserved; public int recipClass; public string name; public string address; public int eIDSize; public IntPtr entryID; }
+            [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Ansi)]
+            class MapiFileDesc { public int reserved; public int flags; public int position; public string path; public string name; public IntPtr type; }
+
+            [System.Runtime.InteropServices.DllImport("MAPI32.DLL", CharSet = System.Runtime.InteropServices.CharSet.Ansi)]
+            static extern int MAPISendMail(IntPtr session, IntPtr hwnd, MapiMessage message, int flags, int reserved);
+
+            // 0 = ok, 1 = abgebrochen, sonst Fehler
+            public static int Senden(IWin32Window owner, string an, string betreff, string text, string datei)
+            {
+                IntPtr rp = IntPtr.Zero, fp = IntPtr.Zero;
+                try
+                {
+                    var msg = new MapiMessage { subject = betreff, noteText = text.Replace("\n", "\r\n") };
+                    if (!string.IsNullOrWhiteSpace(an))
+                    {
+                        var r = new MapiRecipDesc { recipClass = 1, name = an, address = "SMTP:" + an };
+                        rp = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf(typeof(MapiRecipDesc)));
+                        System.Runtime.InteropServices.Marshal.StructureToPtr(r, rp, false);
+                        msg.recipCount = 1; msg.recips = rp;
+                    }
+                    var f = new MapiFileDesc { position = -1, path = datei, name = Path.GetFileName(datei) };
+                    fp = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf(typeof(MapiFileDesc)));
+                    System.Runtime.InteropServices.Marshal.StructureToPtr(f, fp, false);
+                    msg.fileCount = 1; msg.files = fp;
+                    IntPtr h = owner != null ? owner.Handle : IntPtr.Zero;
+                    return MAPISendMail(IntPtr.Zero, h, msg, 0x1 | 0x8, 0); // LOGON_UI | DIALOG
+                }
+                catch (Exception) { return -1; }
+                finally
+                {
+                    if (rp != IntPtr.Zero) { System.Runtime.InteropServices.Marshal.DestroyStructure(rp, typeof(MapiRecipDesc)); System.Runtime.InteropServices.Marshal.FreeHGlobal(rp); }
+                    if (fp != IntPtr.Zero) { System.Runtime.InteropServices.Marshal.DestroyStructure(fp, typeof(MapiFileDesc)); System.Runtime.InteropServices.Marshal.FreeHGlobal(fp); }
+                }
+            }
         }
     }
 }

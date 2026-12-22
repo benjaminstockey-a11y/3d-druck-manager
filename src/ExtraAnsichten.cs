@@ -451,6 +451,8 @@ namespace DruckManager
                 if (string.IsNullOrEmpty(x.Pdf) || !File.Exists(x.Pdf)) { MessageBox.Show(this, "Die PDF gibt es nicht mehr – mit „Bearbeiten“ und „Speichern“ wird sie neu erstellt.", "Angebote"); return; }
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(x.Pdf) { UseShellExecute = true }); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "Angebote"); }
             });
+            Knopf("✉  E-Mail", false, (s, a) => { var x = Auswahl(); if (x != null) AngebotSenden.Email(FindForm(), x); });
+            Knopf("💬  WhatsApp", false, (s, a) => { var x = Auswahl(); if (x != null) AngebotSenden.WhatsApp(FindForm(), x); });
             Knopf("✓  Angenommen", false, (s, a) => StatusSetzen("angenommen"));
             Knopf("✗  Abgelehnt", false, (s, a) => StatusSetzen("abgelehnt"));
             Knopf("⧉  Als Vorlage kopieren", false, (s, a) =>
