@@ -396,7 +396,7 @@ namespace DruckManager
                 var tip = new ToolTip(); tip.SetToolTip(tZahl, "z. B. „IBAN DE.. · PayPal: name@beispiel.de“ – erscheint im Angebot unter der Zahlungsart");
                 d.Controls.Add(cZahl); d.Controls.Add(tZahl);
                 y += 34;
-                lab("Text unter der Tabelle", 16, y);
+                lab("Text unter der Tabelle", 16, y).Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
                 y += 20;
                 var tFuss = new TextBox { Left = 16, Top = y, Width = 810, Height = 60, Multiline = true, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom, Text = daten.Fuss ?? "" };
                 d.Controls.Add(tFuss);
@@ -407,7 +407,15 @@ namespace DruckManager
                 var bWa = new Button { Text = "💬  PDF + WhatsApp", Left = 405, Top = y, Width = 149, Height = 34, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
                 Design.Knopf(ok, true); Design.Knopf(ab, false); Design.Knopf(bMail, false); Design.Knopf(bWa, false);
                 d.Controls.Add(ok); d.Controls.Add(ab); d.Controls.Add(bMail); d.Controls.Add(bWa); d.CancelButton = ab;
-                d.Height = y + 90;
+                // Groesse erst setzen, wenn alles platziert ist; Anker danach neu berechnen lassen,
+                // sonst rutschen die unteren Knoepfe aus dem Fenster (auch beim Maximieren)
+                var anker = new List<KeyValuePair<Control, AnchorStyles>>();
+                foreach (Control c in d.Controls) { anker.Add(new KeyValuePair<Control, AnchorStyles>(c, c.Anchor)); c.Anchor = AnchorStyles.Left | AnchorStyles.Top; }
+                d.ClientSize = new Size(d.ClientSize.Width, y + 34 + 14);
+                foreach (var kv in anker) kv.Key.Anchor = kv.Value;
+                int maxH = Screen.FromPoint(Cursor.Position).WorkingArea.Height - 20;
+                if (d.Height > maxH) d.Height = Math.Max(500, maxH);   // Tabelle wird dann kleiner, unten bleibt alles sichtbar
+                d.MinimumSize = new Size(760, Math.Min(d.Height, 600));
                 rechnen();
                 Action<int> speichern = modus =>
                 {
