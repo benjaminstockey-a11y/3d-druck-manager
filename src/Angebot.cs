@@ -165,6 +165,8 @@ namespace DruckManager
     {
         public class Posten { public Eintrag E; public string Text; public int Menge; public double Preis; public bool Versand; }
         public const string EMAIL = "bens3dstudio@gmail.com";
+        static readonly string[] ZahlArten = { "Keine Angabe", "Vorkasse per Überweisung", "PayPal", "Vorkasse per Überweisung oder PayPal", "Bar bei Abholung/Lieferung" };
+        static string zahlArt = "", zahlDaten = "";
 
         // neues Angebot aus ausgewaehlten Modellen
         public static void Dialog(IWin32Window owner, Bibliothek bib, Lager lager, List<KeyValuePair<Eintrag, int>> modelle)
@@ -323,7 +325,18 @@ namespace DruckManager
                     }
                     rechnen();
                 };
-                y += 30;
+                y += 34;
+                // Zahlungsart + Zahlungsdaten (IBAN / PayPal-Adresse), werden gemerkt
+                lab("Zahlung", 16, y + 4).Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+                var cZahl = new ComboBox { Left = 90, Top = y, Width = 260, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                cZahl.Items.AddRange(ZahlArten);
+                cZahl.SelectedIndex = Math.Max(0, Array.IndexOf(ZahlArten, daten.Zahlung ?? ""));
+                lab("Zahlungsdaten", 362, y + 4).Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+                var tZahl = new TextBox { Left = 460, Top = y, Width = 366, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
+                    Text = daten.ZahlDaten ?? st.AngebotZahlDaten ?? "" };
+                var tip = new ToolTip(); tip.SetToolTip(tZahl, "z. B. „IBAN DE.. · PayPal: name@beispiel.de“ – erscheint im Angebot unter der Zahlungsart");
+                d.Controls.Add(cZahl); d.Controls.Add(tZahl);
+                y += 34;
                 lab("Text unter der Tabelle", 16, y);
                 y += 20;
                 var tFuss = new TextBox { Left = 16, Top = y, Width = 810, Height = 60, Multiline = true, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom, Text = daten.Fuss ?? "" };
@@ -347,8 +360,10 @@ namespace DruckManager
                         foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
                         string pfad = Path.Combine(ordner, name.Trim() + ".pdf");
                         if (istNeu) daten.Datum = DateTime.Now;
+                        zahlArt = cZahl.SelectedIndex > 0 ? (string)cZahl.SelectedItem : ""; zahlDaten = tZahl.Text.Trim();
                         string liefNeu = cUeb.SelectedIndex == 1 ? "abholung" : cUeb.SelectedIndex == 2 ? "versand" : cUeb.SelectedIndex == 3 ? "liefern" : "";
                         Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked, daten.Datum, liefNeu, cMwst.Checked ? (double)nSatz.Value : -1);
+                        daten.Zahlung = cZahl.SelectedIndex > 0 ? (string)cZahl.SelectedItem : ""; daten.ZahlDaten = tZahl.Text.Trim(); st.AngebotZahlDaten = daten.ZahlDaten;
                         daten.MwSt = cMwst.Checked; daten.MwStSatz = (double)nSatz.Value; st.AngebotMwSt = cMwst.Checked; st.AngebotMwStSatz = (double)nSatz.Value;
                         daten.Lieferung = liefNeu;
                         var vp = posten.FirstOrDefault(x => x.Versand);
@@ -455,6 +470,12 @@ namespace DruckManager
             if (lieferung == "abholung") { pdf.Text(L, y, "Übergabe: Selbstabholung nach Absprache – keine Versandkosten.", 10, true, text); y += 18; }
             else if (lieferung == "versand") { pdf.Text(L, y, "Übergabe: Versand – Verpackung und Versand sind im Gesamtpreis enthalten.", 10, true, text); y += 18; }
             else if (lieferung == "liefern") { pdf.Text(L, y, "Übergabe: Persönliche Auslieferung nach Terminabsprache – im Gesamtpreis enthalten.", 10, true, text); y += 18; }
+            if (!string.IsNullOrEmpty(zahlArt))
+            {
+                pdf.Text(L, y, "Zahlung: " + zahlArt + (zahlArt.StartsWith("Vorkasse") ? " – die Fertigung beginnt nach Zahlungseingang." : "."), 10, true, text); y += 16;
+                if (!string.IsNullOrEmpty(zahlDaten)) { pdf.Text(L, y, zahlDaten, 9.5f, false, leise); y += 16; }
+                y += 2;
+            }
             y += 14;
             if (!string.IsNullOrWhiteSpace(fuss)) pdf.Absatz(L, y, R - L, fuss, 9.5f, false, text);
             Fusszeile(pdf, absender, leise, rand);
@@ -488,6 +509,8 @@ namespace DruckManager
         public string Status { get; set; }   // offen, angenommen, abgelehnt
         public string Lieferung { get; set; } // "", abholung, versand, liefern
         public bool MwSt { get; set; }
+        public string Zahlung { get; set; }
+        public string ZahlDaten { get; set; }
         public double MwStSatz { get; set; }
         public string Pdf { get; set; }
         public List<AngebotPosten> Posten { get; set; }
@@ -497,7 +520,7 @@ namespace DruckManager
 
         public AngebotDaten Kopie()
         {
-            return new AngebotDaten { Lieferung = Lieferung, MwSt = MwSt, MwStSatz = MwStSatz, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
+            return new AngebotDaten { Zahlung = Zahlung, ZahlDaten = ZahlDaten, Lieferung = Lieferung, MwSt = MwSt, MwStSatz = MwStSatz, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
                 Posten = (Posten ?? new List<AngebotPosten>()).Select(x => new AngebotPosten { Datei = x.Datei, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand }).ToList() };
         }
     }

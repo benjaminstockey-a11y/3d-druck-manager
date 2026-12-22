@@ -73,6 +73,7 @@ namespace DruckManager
         public double AngebotLieferPreis { get; set; }   // zuletzt genutzter Preis fuer eigene Auslieferung
         public bool AngebotMwSt { get; set; }
         public double AngebotMwStSatz { get; set; }
+        public string AngebotZahlDaten { get; set; }
         public bool AngebotTechnik { get; set; }      // Filament/Druckzeit im Angebot zeigen
         public string BestandToken { get; set; }      // geheimer Lese-Schluessel fuer die Handy-Bestandsseite
         public bool Bereinigt150 { get; set; }
