@@ -201,6 +201,7 @@ namespace DruckManager
                 t.Rows[i].Tag = x;
                 if (x.Nr == merk) t.CurrentCell = t.Rows[i].Cells[0];
             }
+            { var ax = Auswahl(); details.Text = ax != null ? ax.Details() : ""; }
             if (l.Count == 0) details.Text = "Noch keine Anfragen. Sobald jemand über deinen QR-Code anfragt, erscheint sie hier (und als E-Mail bei bens3dstudio@gmail.com).";
             Kennzahlen(
                 new Kennzahl("Neu", l.Count(x => x.Status == "neu").ToString(), null, l.Any(x => x.Status == "neu") ? Design.Orange : Design.Akzent),
