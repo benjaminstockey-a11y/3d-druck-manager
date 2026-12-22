@@ -19,6 +19,7 @@ function doPost(e) {
   try {
     if (/^h_(check|foto)$/.test(ev)) return out(handy(d));
     if (ev === 'b_lesen') return out(bestandLesen(d));
+    if (ev === 'anfrage') return out(anfrage(d));
     if (!d || d.key !== KEY) return out({ ok: false, error: 'Nicht berechtigt.' });
     if (ev === 'start') return out(start(d));
     if (ev === 'ergebnis') return out(ergebnis(d));
@@ -306,4 +307,78 @@ function bestandLesen(d) {
   let s = '';
   for (let i = 0; i < n; i++) s += p.getProperty('b_' + i) || '';
   return { ok: true, zeit: Number(p.getProperty('b_z') || 0), daten: s ? JSON.parse(s) : {} };
+}
+
+
+// ------------------------------------------------------------------ Kundenanfragen (Seite /anfrage/)
+// Kein Schlüssel nötig (öffentliches Formular) – deshalb Spam-Schutz: verstecktes Feld, Mindest-Ausfüllzeit, Begrenzung je Stunde.
+const ANFRAGE_AN = 'bens3dstudio@gmail.com';
+
+function kurz(v, max) { return String(v == null ? '' : v).replace(/\u0000/g, '').trim().slice(0, max); }
+
+function anfrage(d) {
+  if (kurz(d.web, 200)) return { ok: true };                       // Bot hat das versteckte Feld ausgefüllt
+  if (Number(d.dauer || 0) < 4000) return { ok: true };            // in unter 4 s abgeschickt = Bot
+  const name = kurz(d.name, 80), mail = kurz(d.mail, 120), tel = kurz(d.tel, 40);
+  const was = kurz(d.was, 4000), menge = kurz(d.menge, 40), farbe = kurz(d.farbe, 80), termin = kurz(d.termin, 40), uebergabe = kurz(d.uebergabe, 60);
+  if (name.length < 2) return { ok: false, error: 'Bitte deinen Namen angeben.' };
+  const mailOk = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail);
+  if (!mailOk && tel.replace(/\D/g, '').length < 6) return { ok: false, error: 'Bitte E-Mail-Adresse oder Telefonnummer angeben, damit ich antworten kann.' };
+  if (was.length < 5) return { ok: false, error: 'Bitte kurz beschreiben, was gedruckt werden soll.' };
+  if (!d.zustimmung) return { ok: false, error: 'Bitte der Verarbeitung deiner Angaben zustimmen.' };
+
+  const c = CacheService.getScriptCache();
+  const stunde = Number(c.get('a_std') || 0);
+  if (stunde >= 30) return { ok: false, error: 'Gerade kommen sehr viele Anfragen – bitte später noch einmal versuchen.' };
+  const wer = 'a_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, (mail || tel).toLowerCase())).slice(0, 20);
+  const je = Number(c.get(wer) || 0);
+  if (je >= 5) return { ok: false, error: 'Du hast schon mehrere Anfragen geschickt – ich melde mich so schnell wie möglich.' };
+
+  // Anhänge: höchstens 3 Dateien, zusammen etwa 10 MB
+  const anh = [];
+  let summe = 0;
+  (Array.isArray(d.dateien) ? d.dateien : []).slice(0, 3).forEach(function (f) {
+    const b64 = String(f && f.b64 || '').replace(/\s/g, '');
+    if (!b64) return;
+    summe += b64.length * 0.75;
+    if (summe > 10 * 1024 * 1024) return;
+    const fname = kurz(f.name, 100).replace(/[\\/:*?"<>|]/g, '_') || 'datei';
+    anh.push(Utilities.newBlob(Utilities.base64Decode(b64), kurz(f.mime, 80) || 'application/octet-stream', fname));
+  });
+
+  const nr = 'AN-' + Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyMMdd-HHmm');
+  const text = [
+    'Neue Anfrage über die Anfrage-Seite (' + nr + ')', '',
+    'Name:      ' + name,
+    'E-Mail:    ' + (mail || '–'),
+    'Telefon:   ' + (tel || '–'),
+    'Menge:     ' + (menge || '–'),
+    'Farbe:     ' + (farbe || '–'),
+    'Bis wann:  ' + (termin || '–'),
+    'Übergabe:  ' + (uebergabe || '–'),
+    'Anhänge:   ' + (anh.length ? anh.map(function (b) { return b.getName(); }).join(', ') : 'keine'), '',
+    'Was soll gedruckt werden?', was, '',
+    '— Antworten: einfach auf diese E-Mail antworten' + (mailOk ? ' (geht an ' + mail + ').' : '; der Kunde hat nur eine Telefonnummer angegeben.')
+  ].join('\n');
+
+  // für das Programm merken (ohne Anhänge), die letzten 50
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const liste = JSON.parse(props.getProperty('anfragen') || '[]');
+    liste.unshift({ nr: nr, zeit: Date.now(), name: name, mail: mail, tel: tel, was: was.slice(0, 1500), menge: menge, farbe: farbe, termin: termin, uebergabe: uebergabe, anh: anh.length });
+    while (JSON.stringify(liste).length > 8500 && liste.length > 1) liste.pop();
+    props.setProperty('anfragen', JSON.stringify(liste.slice(0, 50)));
+  } catch (x) { }
+
+  try {
+    const opt = { to: ANFRAGE_AN, subject: '3D-Druck-Anfrage von ' + name + (menge ? ' (' + menge + ' Stück)' : ''), body: text, name: "Ben's 3D Studio – Anfrage" };
+    if (mailOk) opt.replyTo = mail;
+    if (anh.length) opt.attachments = anh;
+    MailApp.sendEmail(opt);
+  } catch (x) {
+    return { ok: false, error: 'Die Anfrage konnte gerade nicht verschickt werden. Bitte schreib direkt an ' + ANFRAGE_AN + '.' };
+  }
+  c.put('a_std', String(stunde + 1), 3600);
+  c.put(wer, String(je + 1), 3600);
+  return { ok: true, nr: nr };
 }

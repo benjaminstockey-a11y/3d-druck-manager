@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ben's 3D Studio – Anfrage</title>
+<meta name="description" content="Dein Wunschteil aus dem 3D-Drucker: Ersatzteile, Halterungen, Namensschilder, Geschenke und Kleinserien. Einfach anfragen.">
+<link rel="icon" href="icon.png">
+<style>
+  :root { --bg:#070B14; --karte:#0F172A; --rand:#1E293B; --text:#F1F5F9; --leise:#94A3B8; --cyan:#22D3EE; --blau:#3B82F6; --lila:#8B5CF6; --rot:#F87171; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color:var(--text);
+         background: radial-gradient(ellipse at 50% 0%, #14213D 0%, var(--bg) 60%) fixed; min-height:100vh; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 24px 18px 40px; }
+  header { text-align:center; padding: 10px 0 6px; }
+  header img { width: min(100%, 520px); height:auto; background:#F8FAFC; border-radius: 22px; padding: 10px 18px; }
+  h1 { font-size: 28px; margin: 22px 0 6px; line-height:1.2; }
+  .verlauf { background: linear-gradient(90deg, var(--cyan), var(--blau), var(--lila)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  p.unter { color: var(--leise); margin: 0 0 18px; font-size: 16px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin: 0 0 22px; }
+  .chips span { border:1px solid var(--rand); background: rgba(15,23,42,.7); border-radius: 999px; padding: 6px 12px; font-size: 14px; }
+  form, .danke { background: rgba(15,23,42,.85); border:1px solid var(--rand); border-radius: 20px; padding: 20px; }
+  label { display:block; font-size: 14px; color: var(--leise); margin: 14px 0 6px; }
+  label b { color: var(--text); font-weight: 600; }
+  input, textarea, select { width:100%; font: inherit; font-size: 16px; color: var(--text); background:#0B1222; border:1px solid #243149; border-radius: 12px; padding: 12px 13px; }
+  input:focus, textarea:focus, select:focus { outline: none; border-color: var(--blau); box-shadow: 0 0 0 3px rgba(59,130,246,.25); }
+  textarea { min-height: 120px; resize: vertical; }
+  .zwei { display:grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  @media (max-width: 520px) { .zwei { grid-template-columns: 1fr; } h1 { font-size: 24px; } }
+  .hinweis { font-size: 13px; color: var(--leise); margin-top: 6px; }
+  .datei { border:1px dashed #334155; border-radius: 12px; padding: 14px; text-align:center; cursor:pointer; color: var(--leise); }
+  .datei.voll { border-color: var(--blau); color: var(--text); }
+  .check { display:flex; gap:10px; align-items:flex-start; margin-top: 16px; font-size: 14px; color: var(--leise); }
+  .check input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+  button { width:100%; margin-top: 18px; border:0; border-radius: 14px; padding: 15px; font: inherit; font-size: 17px; font-weight: 700; color:#fff; cursor:pointer;
+           background: linear-gradient(90deg, #0EA5E9, var(--blau), var(--lila)); box-shadow: 0 6px 24px rgba(59,130,246,.35); }
+  button:disabled { opacity: .6; cursor: default; }
+  .fehler { color: var(--rot); margin-top: 12px; font-size: 15px; min-height: 1em; }
+  .versteckt { position:absolute; left:-5000px; width:1px; height:1px; overflow:hidden; }
+  .danke { display:none; text-align:center; }
+  .danke h2 { margin: 6px 0 8px; }
+  footer { color: var(--leise); font-size: 13px; text-align:center; margin-top: 26px; line-height: 1.6; }
+  footer a { color: var(--leise); }
+  details { margin-top: 10px; text-align:left; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><img src="logo.png" alt="Ben's 3D Studio"></header>
+
+  <h1>Dein Wunschteil <span class="verlauf">aus dem 3D-Drucker</span></h1>
+  <p class="unter">Beschreib kurz, was du brauchst – gern mit Foto oder 3D-Datei. Du bekommst ein unverbindliches Angebot.</p>
+  <div class="chips">
+    <span>🔧 Ersatzteile &amp; Halterungen</span><span>🏷️ Namensschilder &amp; Anhänger</span><span>🎁 Geschenke &amp; Deko</span><span>📦 Kleinserien für Vereine &amp; Firmen</span><span>🎨 mehrfarbig</span>
+  </div>
+
+  <form id="f" novalidate>
+    <div class="zwei">
+      <div><label for="name"><b>Name</b> *</label><input id="name" autocomplete="name" maxlength="80" required></div>
+      <div><label for="menge"><b>Menge</b></label><input id="menge" inputmode="numeric" maxlength="40" placeholder="z. B. 1 oder 20"></div>
+    </div>
+    <div class="zwei">
+      <div><label for="mail"><b>E-Mail</b></label><input id="mail" type="email" autocomplete="email" maxlength="120"></div>
+      <div><label for="tel"><b>Telefon</b> (optional)</label><input id="tel" type="tel" autocomplete="tel" maxlength="40"></div>
+    </div>
+    <div class="hinweis">E-Mail oder Telefon – damit ich dir antworten kann.</div>
+
+    <label for="was"><b>Was soll gedruckt werden?</b> *</label>
+    <textarea id="was" maxlength="4000" placeholder="z. B. Ersatz-Halter für meine Spülmaschine, ca. 6 cm lang; oder: 25 Schlüsselanhänger mit Vereinslogo"></textarea>
+
+    <div class="zwei">
+      <div><label for="farbe"><b>Farbe / Material</b></label><input id="farbe" maxlength="80" placeholder="z. B. schwarz, egal"></div>
+      <div><label for="termin"><b>Bis wann?</b></label><input id="termin" maxlength="40" placeholder="z. B. bis 15. Januar"></div>
+    </div>
+    <label for="uebergabe"><b>Übergabe</b></label>
+    <select id="uebergabe"><option>Egal / nach Absprache</option><option>Abholen</option><option>Versand</option><option>Lieferung</option></select>
+
+    <label><b>Foto oder 3D-Datei</b> (optional, bis 3 Dateien, zusammen max. 10 MB)</label>
+    <div class="datei" id="dz">📎 Antippen zum Auswählen – Foto, Skizze, STL oder 3MF</div>
+    <input type="file" id="dateien" multiple accept="image/*,.stl,.3mf,.obj,.step,.stp,.pdf" style="display:none">
+
+    <div class="versteckt" aria-hidden="true"><label for="web">Webseite</label><input id="web" tabindex="-1" autocomplete="off"></div>
+
+    <label class="check"><input type="checkbox" id="zust"><span>Ich bin einverstanden, dass meine Angaben zur Bearbeitung der Anfrage gespeichert und per E-Mail an Ben's 3D Studio übermittelt werden. <a href="#datenschutz" style="color:var(--leise)">Datenschutz</a></span></label>
+
+    <button id="los" type="submit">Anfrage senden</button>
+    <div class="fehler" id="fehler"></div>
+  </form>
+
+  <div class="danke" id="danke">
+    <div style="font-size:48px">✅</div>
+    <h2>Danke für deine Anfrage!</h2>
+    <p class="unter">Ich melde mich so schnell wie möglich bei dir – meistens innerhalb von 1–2 Tagen.</p>
+  </div>
+
+  <footer>
+    Ben's 3D Studio · <a href="mailto:bens3dstudio@gmail.com">bens3dstudio@gmail.com</a>
+    <details id="datenschutz"><summary>Datenschutz</summary>
+      Deine Angaben aus diesem Formular (Name, Kontaktdaten, Beschreibung, Dateien) werden nur zur Bearbeitung deiner Anfrage verwendet,
+      per E-Mail an bens3dstudio@gmail.com geschickt und nicht an Dritte weitergegeben. Technisch läuft die Übermittlung über Google (Google Apps Script / Gmail),
+      die Seite selbst liegt bei GitHub Pages. Du kannst jederzeit per E-Mail Auskunft oder Löschung deiner Daten verlangen.
+    </details>
+  </footer>
+</div>
+<script>
+var SERVER = "https://script.google.com/macros/s/AKfycbwyn-KsBxODf5zGFgZj5Xd3Ch73MxfSHYOip7PtAWos7mdJtE-59tzg-D_gqmPWIde5HQ/exec";
+var start = Date.now(), gewaehlt = [];
+var $ = function (id) { return document.getElementById(id); };
+$("dz").onclick = function () { $("dateien").click(); };
+$("dateien").onchange = function () {
+  gewaehlt = Array.prototype.slice.call(this.files, 0, 3);
+  var mb = gewaehlt.reduce(function (s, f) { return s + f.size; }, 0) / 1048576;
+  $("dz").className = "datei" + (gewaehlt.length ? " voll" : "");
+  $("dz").textContent = gewaehlt.length ? "📎 " + gewaehlt.map(function (f) { return f.name; }).join(", ") + " (" + mb.toFixed(1) + " MB)" : "📎 Antippen zum Auswählen – Foto, Skizze, STL oder 3MF";
+  $("fehler").textContent = mb > 10 ? "Die Dateien sind zusammen größer als 10 MB – bitte weniger oder kleinere auswählen." : "";
+};
+// Fotos verkleinern (lange Seite 1800 px), andere Dateien unverändert
+function lesen(f) {
+  return new Promise(function (ok, nein) {
+    var r = new FileReader();
+    r.onerror = function () { nein(new Error("Datei konnte nicht gelesen werden: " + f.name)); };
+    if (/^image\/(jpeg|png|webp)$/.test(f.type)) {
+      r.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          var s = Math.min(1, 1800 / Math.max(img.width, img.height));
+          var c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          ok({ name: f.name.replace(/\.\w+$/, "") + ".jpg", mime: "image/jpeg", b64: c.toDataURL("image/jpeg", 0.85).split(",")[1] });
+        };
+        img.onerror = function () { ok({ name: f.name, mime: f.type, b64: String(r.result).split(",")[1] }); };
+        img.src = r.result;
+      };
+    } else {
+      r.onload = function () { ok({ name: f.name, mime: f.type || "application/octet-stream", b64: String(r.result).split(",")[1] }); };
+    }
+    r.readAsDataURL(f);
+  });
+}
+$("f").onsubmit = function (e) {
+  e.preventDefault();
+  var d = { event: "anfrage", name: $("name").value.trim(), mail: $("mail").value.trim(), tel: $("tel").value.trim(), was: $("was").value.trim(),
+            menge: $("menge").value.trim(), farbe: $("farbe").value.trim(), termin: $("termin").value.trim(), uebergabe: $("uebergabe").value,
+            web: $("web").value, zustimmung: $("zust").checked, dauer: Date.now() - start };
+  if (d.name.length < 2) return zeigeFehler("Bitte deinen Namen angeben.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(d.mail) && d.tel.replace(/\D/g, "").length < 6) return zeigeFehler("Bitte E-Mail-Adresse oder Telefonnummer angeben.");
+  if (d.was.length < 5) return zeigeFehler("Bitte kurz beschreiben, was gedruckt werden soll.");
+  if (!d.zustimmung) return zeigeFehler("Bitte noch das Häkchen beim Einverständnis setzen.");
+  $("los").disabled = true; $("los").textContent = "Wird gesendet …"; $("fehler").textContent = "";
+  Promise.all(gewaehlt.map(lesen)).then(function (dateien) {
+    d.dateien = dateien;
+    return fetch(SERVER, { method: "POST", body: JSON.stringify(d) });
+  }).then(function (r) { return r.json(); }).then(function (r) {
+    if (!r.ok) throw new Error(r.error || "Fehler beim Senden.");
+    $("f").style.display = "none"; $("danke").style.display = "block"; window.scrollTo(0, 0);
+  }).catch(function (x) {
+    zeigeFehler((x && x.message) || "Senden hat nicht geklappt. Bitte später noch einmal oder direkt an bens3dstudio@gmail.com schreiben.");
+    $("los").disabled = false; $("los").textContent = "Anfrage senden";
+  });
+};
+function zeigeFehler(t) { $("fehler").textContent = t; return false; }
+</script>
+</body>
+</html>
