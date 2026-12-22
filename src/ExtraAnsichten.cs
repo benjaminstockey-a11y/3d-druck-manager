@@ -490,7 +490,7 @@ namespace DruckManager
         void RechnungAusAngebot()
         {
             var x = Auswahl(); if (x == null) return;
-            if (!string.IsNullOrEmpty(x.BezugNr) && AngebotSpeicher.Alle("Rechnung").Any(r => r.Nr == x.BezugNr)
+            if (!string.IsNullOrEmpty(x.BezugNr) && AngebotSpeicher.Alle("Rechnung").Any(rr => rr.Nr == x.BezugNr)
                 && MessageBox.Show(this, "Zu diesem Angebot gibt es schon die Rechnung " + x.BezugNr + ". Trotzdem eine weitere erstellen?", "Rechnung", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             var r = x.AlsRechnung(bib.Einst);
             if (!Angebot.Bearbeiten(FindForm(), bib, lager, r, true)) return;
