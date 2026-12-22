@@ -120,10 +120,10 @@ namespace DruckManager
                 {
                     var f = tabelle.Rows[a.RowIndex].DataBoundItem as Filament;
                     if (f != null && f.Leerspule <= 0 && f.Angebrochen > 0)
-                        MessageBox.Show(this, "Für diese Sorte ist noch kein Gewicht der leeren Rolle eingetragen – der Rest wurde deshalb inklusive Spule berechnet.\n\nBitte unter „Leere Rolle (g)“ das Spulengewicht eintragen.", "3D-Druck-Manager");
+                        MessageBox.Show(this, "Für diese Sorte ist noch kein Gewicht der leeren Rolle eingetragen – der Rest wurde deshalb inklusive Spule berechnet.\n\nBitte unter „Leere Rolle (g)“ das Spulengewicht eintragen.", Programm.Anzeige);
                 }
             };
-            tabelle.DataError += (s, a) => { a.ThrowException = false; MessageBox.Show(this, "Bitte eine gültige Zahl eingeben.", "3D-Druck-Manager"); };
+            tabelle.DataError += (s, a) => { a.ThrowException = false; MessageBox.Show(this, "Bitte eine gültige Zahl eingeben.", Programm.Anzeige); };
 
             var rahmen = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 10, 14) };
             rahmen.Controls.Add(tabelle);
@@ -319,7 +319,7 @@ namespace DruckManager
             {
                 if (!lager.ServerDa)
                 {
-                    MessageBox.Show(this, "Für das Handy wird der eigene Google-Server gebraucht.\nIn den Einstellungen unter „Filament-Fotos“ die Web-App-Adresse und den Schlüssel eintragen.", "3D-Druck-Manager");
+                    MessageBox.Show(this, "Für das Handy wird der eigene Google-Server gebraucht.\nIn den Einstellungen unter „Filament-Fotos“ die Web-App-Adresse und den Schlüssel eintragen.", Programm.Anzeige);
                     return;
                 }
                 double v = SpulenDialog.Fragen(FindForm(), "Spule fotografieren", "Ist die Spule, die du gleich fotografierst, voll oder schon angebrochen? (Weitere Spulen fragt das Programm einzeln.)", Filament.StandardLeerspule, 1000);
@@ -334,7 +334,7 @@ namespace DruckManager
             Knopf("Rolle anbrechen", false, (s, a) =>
             {
                 var f = Auswahl<Filament>(); if (f == null) return;
-                if (f.Voll <= 0) { MessageBox.Show(this, "Keine volle Rolle mehr vorhanden.", "3D-Druck-Manager"); return; }
+                if (f.Voll <= 0) { MessageBox.Show(this, "Keine volle Rolle mehr vorhanden.", Programm.Anzeige); return; }
                 double inhalt = f.Rollengewicht > 0 ? f.Rollengewicht : 1000;
                 if (f.Angebrochen > 0)
                 {
@@ -363,7 +363,7 @@ namespace DruckManager
                 m.Items.Add("🗑  Sorte löschen", null, (s, a) =>
                 {
                     var f = Auswahl<Filament>(); if (f == null) return;
-                    if (MessageBox.Show(this, "Sorte „" + f.Name + "“ löschen?", "3D-Druck-Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                    if (MessageBox.Show(this, "Sorte „" + f.Name + "“ löschen?", Programm.Anzeige, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                     lager.Filamente.Remove(f); lager.Speichern(); Aktualisieren();
                 });
                 mehr = Knopf("⋯  Mehr", false, (s, a) => m.Show(mehr, new Point(0, mehr.Height)));
@@ -459,7 +459,7 @@ namespace DruckManager
             Knopf("Löschen", false, (s, a) =>
             {
                 var t = Auswahl<Teil>(); if (t == null) return;
-                if (MessageBox.Show(this, "„" + t.Name + "“ löschen?", "3D-Druck-Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (MessageBox.Show(this, "„" + t.Name + "“ löschen?", Programm.Anzeige, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 lager.Teile.Remove(t); lager.Speichern(); Aktualisieren();
             });
             filter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160, Margin = new Padding(14, 5, 0, 0), Font = Design.Schrift(9.5f), FlatStyle = FlatStyle.Flat };

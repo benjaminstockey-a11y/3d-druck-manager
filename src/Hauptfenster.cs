@@ -43,7 +43,7 @@ namespace DruckManager
         public Hauptfenster(Bibliothek b, bool versteckt)
         {
             bib = b; startVersteckt = versteckt;
-            Text = "3D-Druck-Manager";
+            Text = Programm.Anzeige;
             Icon = Programm.AppIcon();
             Width = 1400; Height = 880; MinimumSize = new Size(1000, 600);
             StartPosition = FormStartPosition.CenterScreen;
@@ -176,7 +176,7 @@ namespace DruckManager
             leiste = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, BackColor = Design.Kopf, ForeColor = Design.KopfText, Padding = new Padding(14, 10, 14, 10), Renderer = new KopfRenderer(), AutoSize = true, Font = Design.Schrift(9.5f) };
             var burger = new ToolStripDropDownButton("☰") { ShowDropDownArrow = false, Font = Design.Schrift(14f), ForeColor = Design.KopfText, Padding = new Padding(8, 0, 8, 2), Margin = new Padding(0, 0, 8, 0), ToolTipText = "Menü" };
             var logo = new ToolStripLabel("◆") { Font = Design.Fett(14f), ForeColor = Design.Akzent, Margin = new Padding(0, 0, 6, 0) };
-            var titel = new ToolStripLabel("3D-Druck-Manager") { Font = Design.Fett(13f), ForeColor = Color.White, Margin = new Padding(0, 0, 22, 0) };
+            var titel = new ToolStripLabel(Programm.Anzeige) { Font = Design.Fett(13f), ForeColor = Color.White, Margin = new Padding(0, 0, 22, 0) };
             navStart = Knopf("Start", (s, a) => Ansicht(3));
             navModelle = Knopf("Modelle", (s, a) => Ansicht(0));
             navFilament = Knopf("Filament", (s, a) => Ansicht(1));
@@ -332,7 +332,7 @@ namespace DruckManager
             };
 
             // Tray
-            tray = new NotifyIcon { Icon = Programm.AppIcon(), Text = "3D-Druck-Manager", Visible = true };
+            tray = new NotifyIcon { Icon = Programm.AppIcon(), Text = Programm.Anzeige, Visible = true };
             var tm = new ContextMenuStrip();
             tm.Items.Add("Öffnen", null, (s, a) => Zeigen());
             tm.Items.Add("Downloads jetzt prüfen", null, (s, a) => bib.DownloadsJetztPruefen());
@@ -913,7 +913,7 @@ namespace DruckManager
             {
                 zaehl = bib.Eintraege.GroupBy(e => e.Projekt ?? "", StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
                 neu = bib.Eintraege.Count(e => (DateTime.Now - e.Hinzu).TotalDays <= 7);
-                Text = "3D-Druck-Manager – " + bib.Eintraege.Count + " Dateien";
+                Text = Programm.Anzeige + " – " + bib.Eintraege.Count + " Dateien";
             }
             // Projekte mit mehreren Dateien zuerst, danach Einzeldateien
             var eintraege = new List<string>();
@@ -1286,7 +1286,7 @@ namespace DruckManager
         }
         string Eingabe(string frage, string vorgabe)
         {
-            using (var f = new Form { Text = "3D-Druck-Manager", Width = 460, Height = 180, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Font })
+            using (var f = new Form { Text = Programm.Anzeige, Width = 460, Height = 180, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, Font = Font })
             {
                 var l = new Label { Text = frage, Left = 14, Top = 12, Width = 414, Height = 22 };
                 var tb = new TextBox { Left = 14, Top = 38, Width = 414, Text = vorgabe ?? "" };
@@ -1343,7 +1343,7 @@ namespace DruckManager
                         updateInfo = info;
                         bUpdate.Text = "⬆ Update " + info.Version + (info.Test ? " (Test)" : "") + " installieren";
                         bUpdate.Visible = true;
-                        if (neu) tray.ShowBalloonTip(6000, "Update verfügbar", "3D-Druck-Manager " + info.Version + " ist da. Zum Installieren oben auf „Update installieren“ klicken.", ToolTipIcon.Info);
+                        if (neu) tray.ShowBalloonTip(6000, "Update verfügbar", Programm.Anzeige + " " + info.Version + " ist da. Zum Installieren oben auf „Update installieren“ klicken.", ToolTipIcon.Info);
                         if (meldenWennKeins) UpdateInstallieren();
                     }
                     else if (meldenWennKeins)
@@ -1373,7 +1373,7 @@ namespace DruckManager
             t.IsBackground = true; t.Start();
         }
 
-        void Fehler(Exception ex) { MessageBox.Show(this, ex.Message, "3D-Druck-Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        void Fehler(Exception ex) { MessageBox.Show(this, ex.Message, Programm.Anzeige, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
 
         public void Zeigen()
         {
@@ -1388,7 +1388,7 @@ namespace DruckManager
             if (!wirklichBeenden && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true; Hide();
-                if (!hinweisGezeigt) { tray.ShowBalloonTip(4000, "3D-Druck-Manager läuft weiter", "Neue 3D-Dateien in Downloads werden weiter automatisch übernommen. Beenden über das Symbol unten rechts.", ToolTipIcon.Info); hinweisGezeigt = true; }
+                if (!hinweisGezeigt) { tray.ShowBalloonTip(4000, Programm.Anzeige + " läuft weiter", "Neue 3D-Dateien in Downloads werden weiter automatisch übernommen. Beenden über das Symbol unten rechts.", ToolTipIcon.Info); hinweisGezeigt = true; }
                 return;
             }
             tray.Visible = false;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -11,7 +11,8 @@ namespace DruckManager
 {
     public static class Programm
     {
-        public const string Name = "3D-Druck-Manager";
+        public const string Name = "3D-Druck-Manager";      // intern: Ordner, EXE, Autostart – bleibt, damit Daten und Updates weiterlaufen
+        public const string Anzeige = "Ben's 3D Studio";    // sichtbarer Name
         public static string Version { get { return AppVersion.Wert; } }
         static string InstallOrdner { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", Name); } }
         static string InstallExe { get { return Path.Combine(InstallOrdner, Name + ".exe"); } }
@@ -87,8 +88,8 @@ namespace DruckManager
             bool update = File.Exists(InstallExe);
             string frage = update
                 ? "Der 3D-Druck-Manager ist schon installiert. Mit dieser Version aktualisieren?"
-                : "3D-Druck-Manager installieren?\n\n• Symbol auf dem Desktop und im Startmenü\n• startet mit Windows im Hintergrund und übernimmt neue 3D-Dateien aus Downloads\n• Sammlung: Desktop\\3D-Druck Sammlung";
-            var r = (update && still) ? DialogResult.Yes : MessageBox.Show(frage, Name + " " + Version, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                : Anzeige + " installieren?\n\n• Symbol auf dem Desktop und im Startmenü\n• startet mit Windows im Hintergrund und übernimmt neue 3D-Dateien aus Downloads\n• Sammlung: Desktop\\3D-Druck Sammlung";
+            var r = (update && still) ? DialogResult.Yes : MessageBox.Show(frage, Anzeige + " " + Version, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
             if (r == DialogResult.Cancel) return true;
             if (r == DialogResult.No) return false;    // ohne Installation starten
             try
@@ -102,14 +103,17 @@ namespace DruckManager
                 Directory.CreateDirectory(InstallOrdner);
                 File.Copy(quelle, InstallExe, true);
 
-                Verknuepfung(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Name + ".lnk"), InstallExe, "");
-                string start = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Name + ".lnk");
+                // alte Verknuepfungen mit dem frueheren Namen entfernen
+                try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Name + ".lnk")); } catch (Exception) { }
+                try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Name + ".lnk")); } catch (Exception) { }
+                Verknuepfung(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Anzeige + ".lnk"), InstallExe, "");
+                string start = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Anzeige + ".lnk");
                 Verknuepfung(start, InstallExe, "");
 
                 using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.SetValue(Name, "\"" + InstallExe + "\" --tray");
                 using (var k = Registry.CurrentUser.CreateSubKey(UninstKey))
                 {
-                    k.SetValue("DisplayName", Name);
+                    k.SetValue("DisplayName", Anzeige);
                     k.SetValue("DisplayVersion", Version);
                     k.SetValue("DisplayIcon", InstallExe);
                     k.SetValue("Publisher", "Privat");
@@ -123,7 +127,7 @@ namespace DruckManager
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Installation fehlgeschlagen:\n" + ex.Message, Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Installation fehlgeschlagen:\n" + ex.Message, Anzeige, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
             }
         }
@@ -161,19 +165,21 @@ namespace DruckManager
 
         static void Deinstallieren()
         {
-            if (MessageBox.Show("3D-Druck-Manager deinstallieren?\n\nDeine Sammlung (Desktop\\3D-Druck Sammlung) bleibt erhalten.", Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (MessageBox.Show(Anzeige + " deinstallieren?\n\nDeine Sammlung (Desktop\\3D-Druck Sammlung) bleibt erhalten.", Anzeige, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             foreach (var p in Process.GetProcessesByName(Name)) { if (p.Id != Process.GetCurrentProcess().Id) try { p.Kill(); } catch (Exception) { } }
             try { using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) if (k.GetValue(Name) != null) k.DeleteValue(Name); } catch (Exception) { }
             try { Registry.CurrentUser.DeleteSubKeyTree(UninstKey, false); } catch (Exception) { }
             try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Name + ".lnk")); } catch (Exception) { }
             try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Name + ".lnk")); } catch (Exception) { }
+            try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Anzeige + ".lnk")); } catch (Exception) { }
+            try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Anzeige + ".lnk")); } catch (Exception) { }
             // Programmordner nach dem Beenden loeschen
             try
             {
                 Process.Start(new ProcessStartInfo("cmd.exe", "/c timeout /t 2 /nobreak >nul & rmdir /s /q \"" + InstallOrdner + "\"") { CreateNoWindow = true, UseShellExecute = false });
             }
             catch (Exception) { }
-            MessageBox.Show("Der 3D-Druck-Manager wurde entfernt.", Name);
+            MessageBox.Show(Anzeige + " wurde entfernt.", Anzeige);
         }
     }
 }

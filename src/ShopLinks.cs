@@ -98,9 +98,9 @@ namespace DruckManager
 
         public static void Oeffnen(IWin32Window owner, Shop s)
         {
-            if (!GueltigeAdresse(s.Url)) { MessageBox.Show(owner, "Die Adresse von „" + s.Name + "“ beginnt nicht mit https://.", "3D-Druck-Manager"); return; }
+            if (!GueltigeAdresse(s.Url)) { MessageBox.Show(owner, "Die Adresse von „" + s.Name + "“ beginnt nicht mit https://.", Programm.Anzeige); return; }
             try { Process.Start(new ProcessStartInfo(s.Url.Trim()) { UseShellExecute = true }); }
-            catch (Exception ex) { MessageBox.Show(owner, ex.Message, "3D-Druck-Manager"); }
+            catch (Exception ex) { MessageBox.Show(owner, ex.Message, Programm.Anzeige); }
         }
 
         // Fenster zum Bearbeiten: links Name, rechts Internetadresse. Gibt null zurueck bei Abbrechen.

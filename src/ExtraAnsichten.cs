@@ -173,7 +173,7 @@ namespace DruckManager
             Knopf("Leeren", false, (s, a) =>
             {
                 if (lager.Warteschlange.Count == 0) return;
-                if (MessageBox.Show(this, "Warteschlange leeren?", "3D-Druck-Manager", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                if (MessageBox.Show(this, "Warteschlange leeren?", Programm.Anzeige, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
                 lager.Warteschlange.Clear(); lager.Speichern(); Aktualisieren();
             });
         }
@@ -257,7 +257,7 @@ namespace DruckManager
             {
                 var idx = t.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Tag as Druck).Where(x => x != null).ToList();
                 if (idx.Count == 0) return;
-                if (MessageBox.Show(this, idx.Count + " Eintrag/Einträge aus der Historie löschen?", "3D-Druck-Manager", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                if (MessageBox.Show(this, idx.Count + " Eintrag/Einträge aus der Historie löschen?", Programm.Anzeige, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
                 foreach (var d in idx) lager.Drucke.Remove(d);
                 lager.Speichern(); lager.HistorieMelden(); Aktualisieren();
             });
