@@ -263,13 +263,72 @@ namespace DruckManager
                 y += 306;
                 // weitere Positionen: Zubehoer aus dem Lager, freie Zeile, entfernen
                 var bZub = new Button { Text = "＋  Zubehör aus Lager …", Left = 16, Top = y, Width = 190, Height = 30, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
-                var bFrei = new Button { Text = "＋  Freie Position", Left = 212, Top = y, Width = 150, Height = 30, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                var bFrei = new Button { Text = "＋  Position / Modell …", Left = 212, Top = y, Width = 150, Height = 30, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
                 var bWeg = new Button { Text = "Position entfernen", Left = 368, Top = y, Width = 150, Height = 30, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
                 var cTech = new CheckBox { Left = 530, Top = y + 5, Width = 300, Text = "Filament und Druckzeit mit angeben", Checked = daten.Technik, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
                 Design.Knopf(bZub, false); Design.Knopf(bFrei, false); Design.Knopf(bWeg, false);
                 d.Controls.Add(bZub); d.Controls.Add(bFrei); d.Controls.Add(bWeg); d.Controls.Add(cTech);
                 Action<Posten> neu = np => { posten.Add(np); g.Rows.Add(np.Text, np.Menge, np.Preis.ToString("0.00", de), Fmt.Eur(np.Preis * np.Menge)); };
-                bFrei.Click += (s, a) => { g.EndEdit(); neu(new Posten { Text = "Neue Position", Menge = 1, Preis = 0 }); g.CurrentCell = g.Rows[g.Rows.Count - 1].Cells[0]; g.BeginEdit(true); rechnen(); };
+                bFrei.Click += (s, a) =>
+                {
+                    g.EndEdit();
+                    List<Eintrag> alle;
+                    lock (bib.Sperre) alle = bib.Eintraege.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                    using (var w = new Form { Text = "Position hinzufügen", Width = 640, Height = 560, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(10f), BackColor = Design.Flaeche, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false })
+                    {
+                        var oben = new Panel { Dock = DockStyle.Top, Height = 66, Padding = new Padding(10, 6, 10, 6) };
+                        var hl = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Design.Leise, Text = "Modell aus der Sammlung suchen (mehrere mit Strg/Umschalt) – oder freie Position:" };
+                        var such = new TextBox { Dock = DockStyle.Top };
+                        oben.Controls.Add(such); oben.Controls.Add(hl);
+                        var lb = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, SelectionMode = SelectionMode.MultiExtended };
+                        var treffer = new List<Eintrag>();
+                        Action filtern = () =>
+                        {
+                            string q = such.Text.Trim();
+                            var worte = q.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                            treffer = alle.Where(x => worte.All(wt => (x.Name ?? "").IndexOf(wt, StringComparison.CurrentCultureIgnoreCase) >= 0 || (x.Datei ?? "").IndexOf(wt, StringComparison.CurrentCultureIgnoreCase) >= 0)).Take(500).ToList();
+                            lb.BeginUpdate(); lb.Items.Clear();
+                            foreach (var x in treffer) lb.Items.Add(Path.GetFileNameWithoutExtension(x.Name) + (x.Quelle > 0 ? "   ·   " + Fmt.Eur(Preis.Rechne(x.Gramm, x.Sekunden, st).Verkauf) : "   ·   noch kein Preis"));
+                            lb.EndUpdate();
+                        };
+                        such.TextChanged += (s2, a2) => filtern();
+                        var un = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 50, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
+                        var ab2 = new Button { Text = "Abbrechen", AutoSize = true, Height = 32, DialogResult = DialogResult.Cancel };
+                        var ok2 = new Button { Text = "Modell hinzufügen", AutoSize = true, Height = 32 };
+                        var fr2 = new Button { Text = "Freie Position", AutoSize = true, Height = 32 };
+                        Design.Knopf(ok2, true); Design.Knopf(ab2, false); Design.Knopf(fr2, false);
+                        un.Controls.Add(ab2); un.Controls.Add(ok2); un.Controls.Add(fr2);
+                        w.Controls.Add(lb); w.Controls.Add(un); w.Controls.Add(oben);
+                        w.CancelButton = ab2;
+                        int ergebnis = 0; // 1 = Modelle, 2 = frei
+                        ok2.Click += (s2, a2) => { if (lb.SelectedIndices.Count == 0) return; ergebnis = 1; w.DialogResult = DialogResult.OK; };
+                        fr2.Click += (s2, a2) => { ergebnis = 2; w.DialogResult = DialogResult.OK; };
+                        lb.DoubleClick += (s2, a2) => { if (lb.SelectedIndices.Count > 0) { ergebnis = 1; w.DialogResult = DialogResult.OK; } };
+                        such.KeyDown += (s2, a2) =>
+                        {
+                            if (a2.KeyCode == Keys.Down && lb.Items.Count > 0) { lb.Focus(); lb.ClearSelected(); lb.SelectedIndex = 0; a2.Handled = true; }
+                            if (a2.KeyCode == Keys.Enter && lb.Items.Count > 0) { if (lb.SelectedIndices.Count == 0) lb.SelectedIndex = 0; ergebnis = 1; w.DialogResult = DialogResult.OK; a2.SuppressKeyPress = true; }
+                        };
+                        w.Shown += (s2, a2) => such.Focus();
+                        filtern();
+                        if (w.ShowDialog(d) != DialogResult.OK) return;
+                        if (ergebnis == 2)
+                        {
+                            neu(new Posten { Text = "Neue Position", Menge = 1, Preis = 0 });
+                            g.CurrentCell = g.Rows[g.Rows.Count - 1].Cells[0]; g.BeginEdit(true);
+                        }
+                        else
+                        {
+                            // vor einer evtl. Versand-/Lieferzeile einfuegen? Einfach anhaengen, Reihenfolge ist in der Tabelle sichtbar
+                            foreach (int i in lb.SelectedIndices)
+                            {
+                                var x = treffer[i];
+                                neu(new Posten { E = x, Text = Path.GetFileNameWithoutExtension(x.Name), Menge = 1, Preis = x.Quelle > 0 ? Preis.Rechne(x.Gramm, x.Sekunden, st).Verkauf : 0 });
+                            }
+                        }
+                        rechnen();
+                    }
+                };
                 bWeg.Click += (s, a) =>
                 {
                     if (g.CurrentRow == null || posten.Count == 0) return;
