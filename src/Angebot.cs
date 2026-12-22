@@ -283,8 +283,12 @@ namespace DruckManager
                     }
                     double netto = sum - rab, gewinn = netto - kosten;
                     lGewinn.ForeColor = gewinn < 0 ? Design.Orange : Design.Gruen;
-                    lGewinn.Text = "Deine Kosten " + (unbekannt > 0 ? "≈ " : "") + Fmt.Eur(kosten) + "  ·  Gewinn " + Fmt.Eur(gewinn) + (netto > 0 ? " (" + (gewinn / netto * 100).ToString("0") + " %)" : "");
+                    lGewinn.Text = "Deine Kosten " + (unbekannt > 0 ? "≈ " : "") + Fmt.Eur(kosten) + "  ·  Gewinn " + Fmt.Eur(gewinn)
+                        + (kosten > 0 ? "  ·  Aufschlag " + (gewinn / kosten * 100).ToString("0") + " %" : "")
+                        + (netto > 0 ? "  ·  vom Preis " + (gewinn / netto * 100).ToString("0") + " %" : "");
                     tipG.SetToolTip(lGewinn, "Nur für dich – erscheint nicht im Angebot.\n"
+                        + "Aufschlag = Gewinn im Verhältnis zu deinen Kosten (100 % = Preis ist doppelt so hoch wie die Kosten).\n"
+                        + "Vom Preis = welcher Anteil des Verkaufspreises dein Gewinn ist.\n"
                         + (gewinn > 0 ? "Ohne Verlust könntest du noch bis zu " + Fmt.Eur(gewinn) + " Rabatt geben" + (netto > 0 ? " (" + (gewinn / netto * 100).ToString("0") + " % vom jetzigen Preis)" : "") + "." : "Du liegst unter deinen Kosten – Rabatt verringern oder Preise erhöhen.")
                         + "\nKosten = Filament, Strom, Verschleiß und Arbeitszeit aus deinen Einstellungen; Zubehör zum Lagerpreis; Versand/Lieferung ohne Gewinn."
                         + (unbekannt > 0 ? "\n" + unbekannt + " Position(en) ohne bekannte Kosten zählen als 0 €." : ""));
