@@ -168,7 +168,7 @@ namespace DruckManager
         static readonly string[] ZahlArten = { "Keine Angabe", "Vorkasse per Überweisung", "PayPal", "Vorkasse per Überweisung oder PayPal", "Bar bei Abholung/Lieferung" };
         static string zahlArt = "", zahlDaten = "";
         static AngebotDaten druck; static string druckNr = ""; static int druckTage = 14;
-        static double druckRabatt; static bool druckRabattProzent = true;
+        static double druckRabatt; static bool druckRabattProzent = true; static string druckRabattGrund = "";
 
         // neues Angebot aus ausgewaehlten Modellen
         public static void Dialog(IWin32Window owner, Bibliothek bib, Lager lager, List<KeyValuePair<Eintrag, int>> modelle)
@@ -482,10 +482,8 @@ namespace DruckManager
                 y += 38;
                 lSumme.Top = y; d.Controls.Add(lSumme);
                 y += 30;
-                var lRab = lab("Rabatt", 368, y + 4); lRab.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
-                nRabatt.Left = 420; nRabatt.Top = y; cRabArt.Left = 494; cRabArt.Top = y;
-                lGewinn.Left = 552; lGewinn.Top = y; lGewinn.Width = 274;
-                d.Controls.Add(nRabatt); d.Controls.Add(cRabArt); d.Controls.Add(lGewinn);
+                lGewinn.Left = 368; lGewinn.Top = y; lGewinn.Width = 458;
+                d.Controls.Add(lGewinn);
                 // Uebergabe: Selbstabholung oder Versand (Versand = eigene Position, Preis in der Tabelle aenderbar)
                 var lUeb = lab("Übergabe", 16, y + 4); lUeb.Anchor = AnchorStyles.Left | AnchorStyles.Bottom; lUeb.BringToFront();
                 var cUeb = new ComboBox { Left = 90, Top = y, Width = 260, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
@@ -510,6 +508,14 @@ namespace DruckManager
                     }
                     rechnen();
                 };
+                y += 34;
+                // Rabatt mit optionalem Grund (erscheint in der PDF)
+                lab("Rabatt", 16, y + 4).Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+                nRabatt.Left = 90; nRabatt.Top = y; cRabArt.Left = 164; cRabArt.Top = y;
+                lab("wofür (optional)", 230, y + 4).Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+                var tRabGrund = new TextBox { Left = 340, Top = y, Width = 486, Text = daten.RabattGrund ?? "", Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
+                new ToolTip().SetToolTip(tRabGrund, "z. B. „Stammkunde“, „Mengenrabatt“, „Weihnachtsaktion“ – steht in der PDF hinter „Rabatt“");
+                d.Controls.Add(nRabatt); d.Controls.Add(cRabArt); d.Controls.Add(tRabGrund);
                 y += 34;
                 // Zahlungsart + Zahlungsdaten (IBAN / PayPal-Adresse), werden gemerkt
                 lab("Zahlung", 16, y + 4).Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
@@ -559,12 +565,12 @@ namespace DruckManager
                         if (istNeu) daten.Datum = DateTime.Now;
                         if (re) { daten.Leistungsdatum = dLeist.Value.Date; daten.Steuernummer = tSteuer.Text.Trim(); st.Steuernummer = daten.Steuernummer; }
                         druck = daten; druckNr = tNr.Text.Trim(); druckTage = (int)nTage.Value;
-                        druckRabatt = (double)nRabatt.Value; druckRabattProzent = cRabArt.SelectedIndex == 0;
+                        druckRabatt = (double)nRabatt.Value; druckRabattProzent = cRabArt.SelectedIndex == 0; druckRabattGrund = tRabGrund.Text.Trim();
                         zahlArt = cZahl.SelectedIndex > 0 ? (string)cZahl.SelectedItem : ""; zahlDaten = tZahl.Text.Trim();
                         string liefNeu = cUeb.SelectedIndex == 1 ? "abholung" : cUeb.SelectedIndex == 2 ? "versand" : cUeb.SelectedIndex == 3 ? "liefern" : "";
                         Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked, daten.Datum, liefNeu, cMwst.Checked ? (double)nSatz.Value : -1);
                         daten.Zahlung = cZahl.SelectedIndex > 0 ? (string)cZahl.SelectedItem : ""; daten.ZahlDaten = tZahl.Text.Trim(); st.AngebotZahlDaten = daten.ZahlDaten;
-                        daten.Rabatt = (double)nRabatt.Value; daten.RabattProzent = cRabArt.SelectedIndex == 0;
+                        daten.Rabatt = (double)nRabatt.Value; daten.RabattProzent = cRabArt.SelectedIndex == 0; daten.RabattGrund = tRabGrund.Text.Trim();
                         daten.MwSt = cMwst.Checked; daten.MwStSatz = (double)nSatz.Value; st.AngebotMwSt = cMwst.Checked; st.AngebotMwStSatz = (double)nSatz.Value;
                         daten.Lieferung = liefNeu;
                         var vp = posten.FirstOrDefault(x => x.Versand);
@@ -679,7 +685,9 @@ namespace DruckManager
                 pdf.Text(R - 190, y - 4, "Zwischensumme", 10, false, leise);
                 pdf.Text(R - 8, y - 4, Fmt.Eur(summe), 10, false, text, 1);
                 y += 16;
-                pdf.Text(R - 190, y - 4, "abzgl. Rabatt" + (druckRabattProzent ? " " + druckRabatt.ToString("0.##", new CultureInfo("de-DE")) + " %" : ""), 10, false, leise);
+                string rt = "abzgl. Rabatt" + (druckRabattProzent ? " " + druckRabatt.ToString("0.##", new CultureInfo("de-DE")) + " %" : "");
+                if (!string.IsNullOrEmpty(druckRabattGrund)) rt += " (" + druckRabattGrund + ")";
+                pdf.Text(R - 105, y - 4, rt, 10, false, leise, 1);
                 pdf.Text(R - 8, y - 4, "−" + Fmt.Eur(rabatt), 10, false, Color.FromArgb(21, 128, 61), 1);
                 y += 22;
                 summe -= rabatt;
@@ -758,6 +766,7 @@ namespace DruckManager
         public string Pdf { get; set; }
         public List<AngebotPosten> Posten { get; set; }
         public double Rabatt { get; set; }
+        public string RabattGrund { get; set; }
         public bool RabattProzent { get; set; }
         public double Zwischen { get { return (Posten ?? new List<AngebotPosten>()).Sum(x => x.Preis * x.Menge); } }
         public double Netto { get { double z = Zwischen; return z - RabattVon(z, Rabatt, RabattProzent); } }
@@ -781,7 +790,7 @@ namespace DruckManager
 
         public AngebotDaten Kopie()
         {
-            return new AngebotDaten { Rabatt = Rabatt, RabattProzent = RabattProzent, Art = Art, Zahlung = Zahlung, ZahlDaten = ZahlDaten, Lieferung = Lieferung, MwSt = MwSt, MwStSatz = MwStSatz, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
+            return new AngebotDaten { RabattGrund = RabattGrund, Rabatt = Rabatt, RabattProzent = RabattProzent, Art = Art, Zahlung = Zahlung, ZahlDaten = ZahlDaten, Lieferung = Lieferung, MwSt = MwSt, MwStSatz = MwStSatz, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
                 Posten = (Posten ?? new List<AngebotPosten>()).Select(x => new AngebotPosten { Datei = x.Datei, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand, Manuell = x.Manuell, KostenStk = x.KostenStk }).ToList() };
         }
     }
