@@ -165,7 +165,7 @@ namespace DruckManager
     {
         public class Posten { public Eintrag E; public string Text; public int Menge; public double Preis; }
 
-        public static void Dialog(IWin32Window owner, Bibliothek bib, List<KeyValuePair<Eintrag, int>> modelle)
+        public static void Dialog(IWin32Window owner, Bibliothek bib, Lager lager, List<KeyValuePair<Eintrag, int>> modelle)
         {
             var st = bib.Einst;
             var posten = modelle.Where(x => x.Key != null).Select(x => new Posten
@@ -225,6 +225,45 @@ namespace DruckManager
                 g.CellEndEdit += (s, a) => rechnen();
                 d.Controls.Add(g);
                 y += 306;
+                // weitere Positionen: Zubehoer aus dem Lager, freie Zeile, entfernen
+                var bZub = new Button { Text = "＋  Zubehör aus Lager …", Left = 16, Top = y, Width = 190, Height = 30, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                var bFrei = new Button { Text = "＋  Freie Position", Left = 212, Top = y, Width = 150, Height = 30, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                var bWeg = new Button { Text = "Position entfernen", Left = 368, Top = y, Width = 150, Height = 30, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                var cTech = new CheckBox { Left = 530, Top = y + 5, Width = 300, Text = "Filament und Druckzeit mit angeben", Checked = st.AngebotTechnik, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                Design.Knopf(bZub, false); Design.Knopf(bFrei, false); Design.Knopf(bWeg, false);
+                d.Controls.Add(bZub); d.Controls.Add(bFrei); d.Controls.Add(bWeg); d.Controls.Add(cTech);
+                Action<Posten> neu = np => { posten.Add(np); g.Rows.Add(np.Text, np.Menge, np.Preis.ToString("0.00", de), Fmt.Eur(np.Preis * np.Menge)); };
+                bFrei.Click += (s, a) => { g.EndEdit(); neu(new Posten { Text = "Neue Position", Menge = 1, Preis = 0 }); g.CurrentCell = g.Rows[g.Rows.Count - 1].Cells[0]; g.BeginEdit(true); rechnen(); };
+                bWeg.Click += (s, a) =>
+                {
+                    if (g.CurrentRow == null || posten.Count == 0) return;
+                    g.EndEdit(); int i = g.CurrentRow.Index;
+                    if (i < 0 || i >= posten.Count) return;
+                    posten.RemoveAt(i); g.Rows.RemoveAt(i); rechnen();
+                };
+                bZub.Click += (s, a) =>
+                {
+                    g.EndEdit();
+                    var teile = lager.Teile.OrderBy(x => x.Kategorie == "Zubehör" ? 0 : 1).ThenBy(x => x.Name).ToList();
+                    if (teile.Count == 0) { MessageBox.Show(d, "Im Lager „Ersatzteile & Zubehör“ ist noch nichts angelegt. Lege dort z. B. Schrauben, Muttern oder Anhänger mit Preis an – oder nimm eine freie Position.", "Zubehör"); return; }
+                    using (var w = new Form { Text = "Zubehör hinzufügen", Width = 520, Height = 460, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(10f), BackColor = Design.Flaeche, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false })
+                    {
+                        var hl = new Label { Dock = DockStyle.Top, Height = 34, Padding = new Padding(10, 8, 10, 0), ForeColor = Design.Leise, Text = "Anhaken, was dazukommt (Preis und Menge kannst du danach ändern):" };
+                        var cl = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true, BorderStyle = BorderStyle.None, IntegralHeight = false };
+                        foreach (var x in teile) cl.Items.Add(x.Name + "  ·  " + x.Kategorie + (x.Preis > 0 ? "  ·  " + Fmt.Eur(x.Preis) : "") + (x.Anzahl > 0 ? "  (" + x.Anzahl + " da)" : ""));
+                        var un = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 50, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
+                        var ok2 = new Button { Text = "Hinzufügen", AutoSize = true, Height = 32, DialogResult = DialogResult.OK };
+                        var ab2 = new Button { Text = "Abbrechen", AutoSize = true, Height = 32, DialogResult = DialogResult.Cancel };
+                        Design.Knopf(ok2, true); Design.Knopf(ab2, false);
+                        un.Controls.Add(ab2); un.Controls.Add(ok2);
+                        w.Controls.Add(cl); w.Controls.Add(un); w.Controls.Add(hl);
+                        w.AcceptButton = ok2; w.CancelButton = ab2;
+                        if (w.ShowDialog(d) != DialogResult.OK) return;
+                        foreach (int i in cl.CheckedIndices) neu(new Posten { Text = teile[i].Name, Menge = 1, Preis = teile[i].Preis });
+                        rechnen();
+                    }
+                };
+                y += 38;
                 lSumme.Top = y; d.Controls.Add(lSumme);
                 y += 30;
                 lab("Text unter der Tabelle", 16, y);
@@ -250,7 +289,8 @@ namespace DruckManager
                         string name = "Angebot " + tNr.Text.Trim() + (kunde.Length > 0 ? " " + kunde : "");
                         foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
                         string pfad = Path.Combine(ordner, name.Trim() + ".pdf");
-                        Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text);
+                        Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked);
+                        st.AngebotTechnik = cTech.Checked;
                         st.AngebotAbsender = tAbs.Text; st.AngebotFuss = tFuss.Text; st.AngebotKleinunternehmer = cKlein.Checked; st.AngebotNummer = nr;
                         bib.SpeichereEinst();
                         try { Process.Start(new ProcessStartInfo(pfad) { UseShellExecute = true }); } catch (Exception) { }
@@ -262,7 +302,7 @@ namespace DruckManager
             }
         }
 
-        static void Erzeugen(string pfad, Bibliothek bib, List<Posten> posten, string absender, string kunde, string nr, int tage, bool klein, string fuss)
+        static void Erzeugen(string pfad, Bibliothek bib, List<Posten> posten, string absender, string kunde, string nr, int tage, bool klein, string fuss, bool technik)
         {
             var pdf = new PdfSchreiber();
             Color text = Color.FromArgb(15, 23, 42), leise = Color.FromArgb(100, 116, 139), akzent = Color.FromArgb(37, 99, 235), rand = Color.FromArgb(226, 232, 240);
@@ -310,7 +350,7 @@ namespace DruckManager
                 }
                 catch (Exception) { }
                 pdf.Absatz(cText, y + 14, cMenge - cText - 60, p.Text, 10, true, text);
-                if (p.E != null && p.E.Quelle > 0)
+                if (technik && p.E != null && p.E.Quelle > 0)
                     pdf.Text(cText, y + 30, "ca. " + Fmt.Gramm(p.E.Gramm) + " Filament · Druckzeit " + Fmt.Zeit(p.E.Sekunden) + (p.E.GX > 0 ? string.Format(" · {0:0}×{1:0}×{2:0} mm", p.E.GX, p.E.GY, p.E.GZ) : ""), 8, false, leise);
                 pdf.Text(cMenge, y + 18, p.Menge.ToString(), 10, false, text, 1);
                 pdf.Text(cPreis, y + 18, Fmt.Eur(p.Preis), 10, false, text, 1);

@@ -566,7 +566,7 @@ namespace DruckManager
             var l = Auswahl().ToList();
             if (l.Count == 0 && aktuell != null) l.Add(aktuell);
             if (l.Count == 0) return;
-            Angebot.Dialog(this, bib, l.Select(x => new KeyValuePair<Eintrag, int>(x, l.Count == 1 ? (int)nStueck.Value : 1)).ToList());
+            Angebot.Dialog(this, bib, lager, l.Select(x => new KeyValuePair<Eintrag, int>(x, l.Count == 1 ? (int)nStueck.Value : 1)).ToList());
         }
 
         void FavoritUmschalten()

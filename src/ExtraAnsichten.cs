@@ -163,7 +163,7 @@ namespace DruckManager
             {
                 var l2 = new List<KeyValuePair<Eintrag, int>>();
                 for (int i = 0; i < lager.Warteschlange.Count; i++) { var e = EintragAn(i); if (e != null) l2.Add(new KeyValuePair<Eintrag, int>(e, lager.Warteschlange[i].Stueck)); }
-                if (l2.Count > 0) Angebot.Dialog(FindForm(), bib, l2);
+                if (l2.Count > 0) Angebot.Dialog(FindForm(), bib, lager, l2);
             });
             Knopf("Entfernen", false, (s, a) =>
             {

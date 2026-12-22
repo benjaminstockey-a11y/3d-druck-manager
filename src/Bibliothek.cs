@@ -69,6 +69,7 @@ namespace DruckManager
         public string AngebotFuss { get; set; }
         public bool AngebotKleinunternehmer { get; set; }
         public int AngebotNummer { get; set; }
+        public bool AngebotTechnik { get; set; }      // Filament/Druckzeit im Angebot zeigen
         public string BestandToken { get; set; }      // geheimer Lese-Schluessel fuer die Handy-Bestandsseite
         public bool Bereinigt150 { get; set; }
 
