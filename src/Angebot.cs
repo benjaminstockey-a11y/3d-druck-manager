@@ -163,7 +163,7 @@ namespace DruckManager
     // ------------------------------------------------------------------ Angebot erstellen
     public static class Angebot
     {
-        public class Posten { public Eintrag E; public string Text; public int Menge; public double Preis; }
+        public class Posten { public Eintrag E; public string Text; public int Menge; public double Preis; public bool Versand; }
         public const string EMAIL = "bens3dstudio@gmail.com";
 
         // neues Angebot aus ausgewaehlten Modellen
@@ -194,7 +194,7 @@ namespace DruckManager
             var posten = (daten.Posten ?? new List<AngebotPosten>()).Select(x =>
             {
                 Eintrag e = null; if (!string.IsNullOrEmpty(x.Datei)) nachDatei.TryGetValue(x.Datei, out e);
-                return new Posten { E = e, Text = x.Text, Menge = Math.Max(1, x.Menge), Preis = x.Preis };
+                return new Posten { E = e, Text = x.Text, Menge = Math.Max(1, x.Menge), Preis = x.Preis, Versand = x.Versand };
             }).ToList();
             bool erstellt = false;
             using (var d = new Form { Text = istNeu ? "Angebot erstellen" : "Angebot " + daten.Nr + " bearbeiten", Width = 860, Height = 720, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(9.75f), BackColor = Design.Grund, MinimizeBox = false, ShowInTaskbar = false })
@@ -288,6 +288,30 @@ namespace DruckManager
                 };
                 y += 38;
                 lSumme.Top = y; d.Controls.Add(lSumme);
+                // Uebergabe: Selbstabholung oder Versand (Versand = eigene Position, Preis in der Tabelle aenderbar)
+                var lUeb = lab("Übergabe", 16, y + 4); lUeb.Anchor = AnchorStyles.Left | AnchorStyles.Bottom; lUeb.BringToFront();
+                var cUeb = new ComboBox { Left = 90, Top = y, Width = 260, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                cUeb.Items.AddRange(new object[] { "Keine Angabe", "Selbstabholung", "Verpackung & Versand", "Lieferung durch mich" });
+                d.Controls.Add(cUeb); cUeb.BringToFront();
+                string lief = daten.Lieferung ?? "";
+                cUeb.SelectedIndex = lief == "abholung" ? 1 : lief == "versand" ? 2 : lief == "liefern" ? 3 : posten.Any(x => x.Versand) ? 2 : 0;
+                int uebVorher = cUeb.SelectedIndex;
+                cUeb.SelectedIndexChanged += (s, a) =>
+                {
+                    g.EndEdit();
+                    if (cUeb.SelectedIndex == uebVorher) return;
+                    uebVorher = cUeb.SelectedIndex;
+                    int vi = posten.FindIndex(x => x.Versand);
+                    if (vi >= 0) { posten.RemoveAt(vi); g.Rows.RemoveAt(vi); }
+                    if (cUeb.SelectedIndex >= 2)
+                    {
+                        bool versand = cUeb.SelectedIndex == 2;
+                        double pr = versand ? st.AngebotVersandPreis : st.AngebotLieferPreis;
+                        neu(new Posten { Text = versand ? "Verpackung & Versand" : "Lieferung (persönliche Auslieferung)", Menge = 1, Preis = pr, Versand = true });
+                        if (pr <= 0) { g.CurrentCell = g.Rows[g.Rows.Count - 1].Cells[2]; g.BeginEdit(true); }
+                    }
+                    rechnen();
+                };
                 y += 30;
                 lab("Text unter der Tabelle", 16, y);
                 y += 20;
@@ -312,12 +336,16 @@ namespace DruckManager
                         foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
                         string pfad = Path.Combine(ordner, name.Trim() + ".pdf");
                         if (istNeu) daten.Datum = DateTime.Now;
-                        Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked, daten.Datum);
+                        string liefNeu = cUeb.SelectedIndex == 1 ? "abholung" : cUeb.SelectedIndex == 2 ? "versand" : cUeb.SelectedIndex == 3 ? "liefern" : "";
+                        Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked, daten.Datum, liefNeu);
+                        daten.Lieferung = liefNeu;
+                        var vp = posten.FirstOrDefault(x => x.Versand);
+                        if (vp != null && vp.Preis > 0) { if (liefNeu == "liefern") st.AngebotLieferPreis = vp.Preis; else if (liefNeu == "versand") st.AngebotVersandPreis = vp.Preis; }
                         // alte PDF (anderer Name, z. B. Kunde geaendert) entfernen
                         if (!string.IsNullOrEmpty(daten.Pdf) && !string.Equals(daten.Pdf, pfad, StringComparison.OrdinalIgnoreCase) && File.Exists(daten.Pdf)) try { File.Delete(daten.Pdf); } catch (Exception) { }
                         daten.Nr = tNr.Text.Trim(); daten.Kunde = tKunde.Text; daten.Absender = tAbs.Text; daten.Fuss = tFuss.Text; daten.Tage = (int)nTage.Value;
                         daten.Klein = cKlein.Checked; daten.Technik = cTech.Checked; daten.Pdf = pfad; daten.Geaendert = DateTime.Now;
-                        daten.Posten = posten.Select(x => new AngebotPosten { Datei = x.E != null ? x.E.Datei : null, Text = x.Text, Menge = x.Menge, Preis = x.Preis }).ToList();
+                        daten.Posten = posten.Select(x => new AngebotPosten { Datei = x.E != null ? x.E.Datei : null, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand }).ToList();
                         if (string.IsNullOrEmpty(daten.Status)) daten.Status = "offen";
                         AngebotSpeicher.Speichern(daten);
                         st.AngebotTechnik = cTech.Checked;
@@ -336,7 +364,7 @@ namespace DruckManager
             return erstellt;
         }
 
-        static void Erzeugen(string pfad, Bibliothek bib, List<Posten> posten, string absender, string kunde, string nr, int tage, bool klein, string fuss, bool technik, DateTime datum)
+        static void Erzeugen(string pfad, Bibliothek bib, List<Posten> posten, string absender, string kunde, string nr, int tage, bool klein, string fuss, bool technik, DateTime datum, string lieferung)
         {
             var pdf = new PdfSchreiber();
             Color text = Color.FromArgb(15, 23, 42), leise = Color.FromArgb(100, 116, 139), akzent = Color.FromArgb(37, 99, 235), rand = Color.FromArgb(226, 232, 240);
@@ -401,6 +429,9 @@ namespace DruckManager
             pdf.Text(R - 8, y + 4, Fmt.Eur(summe), 13, true, akzent, 1);
             y += 34;
             if (klein) { pdf.Text(R, y, "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.", 8.5f, false, leise, 1); y += 18; }
+            if (lieferung == "abholung") { pdf.Text(L, y, "Übergabe: Selbstabholung nach Absprache – keine Versandkosten.", 10, true, text); y += 18; }
+            else if (lieferung == "versand") { pdf.Text(L, y, "Übergabe: Versand – Verpackung und Versand sind im Gesamtpreis enthalten.", 10, true, text); y += 18; }
+            else if (lieferung == "liefern") { pdf.Text(L, y, "Übergabe: Persönliche Auslieferung nach Terminabsprache – im Gesamtpreis enthalten.", 10, true, text); y += 18; }
             y += 14;
             if (!string.IsNullOrWhiteSpace(fuss)) pdf.Absatz(L, y, R - L, fuss, 9.5f, false, text);
             Fusszeile(pdf, absender, leise, rand);
@@ -418,7 +449,7 @@ namespace DruckManager
     }
 
     // ------------------------------------------------------------------ gespeicherte Angebote
-    public class AngebotPosten { public string Datei { get; set; } public string Text { get; set; } public int Menge { get; set; } public double Preis { get; set; } }
+    public class AngebotPosten { public string Datei { get; set; } public string Text { get; set; } public int Menge { get; set; } public double Preis { get; set; } public bool Versand { get; set; } }
 
     public class AngebotDaten
     {
@@ -432,6 +463,7 @@ namespace DruckManager
         public bool Klein { get; set; }
         public bool Technik { get; set; }
         public string Status { get; set; }   // offen, angenommen, abgelehnt
+        public string Lieferung { get; set; } // "", abholung, versand, liefern
         public string Pdf { get; set; }
         public List<AngebotPosten> Posten { get; set; }
         public double Summe { get { return (Posten ?? new List<AngebotPosten>()).Sum(x => x.Preis * x.Menge); } }
@@ -439,8 +471,8 @@ namespace DruckManager
 
         public AngebotDaten Kopie()
         {
-            return new AngebotDaten { Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
-                Posten = (Posten ?? new List<AngebotPosten>()).Select(x => new AngebotPosten { Datei = x.Datei, Text = x.Text, Menge = x.Menge, Preis = x.Preis }).ToList() };
+            return new AngebotDaten { Lieferung = Lieferung, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
+                Posten = (Posten ?? new List<AngebotPosten>()).Select(x => new AngebotPosten { Datei = x.Datei, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand }).ToList() };
         }
     }
 

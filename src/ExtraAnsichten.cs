@@ -426,12 +426,13 @@ namespace DruckManager
         public AngeboteAnsicht(Lager l, Bibliothek b) : base("Angebote")
         {
             lager = l; bib = b;
-            unter.Text = "Alle erstellten Angebote – Doppelklick zum Bearbeiten. Neue Angebote: Modelle → Rechtsklick „📄 Angebot …“ oder hier „＋ Neues Angebot“.";
+            unter.Text = "Alle erstellten Angebote – Doppelklick zum Bearbeiten. Neue Angebote: Modell auswählen → rechts „Angebot als PDF …“ oder hier „＋ Neues Angebot“.";
             t = Tabelle(); t.MultiSelect = false;
             t.Columns.Add(Spalte("nr", "Nr.", 70, false));
             t.Columns.Add(Spalte("datum", "Datum", 60, false));
             t.Columns.Add(Spalte("kunde", "Kunde", 160, false));
             t.Columns.Add(Spalte("pos", "Positionen", 200, false));
+            t.Columns.Add(Spalte("ueb", "Übergabe", 70, false));
             t.Columns.Add(Spalte("summe", "Summe", 60, true));
             t.Columns.Add(Spalte("status", "Status", 80, false));
             t.CellDoubleClick += (s, a) => { if (a.RowIndex >= 0) BearbeitenAuswahl(); };
@@ -489,7 +490,7 @@ namespace DruckManager
             {
                 string pos = string.Join(", ", (x.Posten ?? new List<AngebotPosten>()).Select(p => (p.Menge > 1 ? p.Menge + "× " : "") + p.Text));
                 string st = x.Status == "angenommen" ? "●+angenommen" : x.Status == "abgelehnt" ? "●!abgelehnt" : "●~offen";
-                int i = t.Rows.Add(x.Nr, x.Datum.ToString("dd.MM.yy"), x.KundeKurz, pos, Fmt.Eur(x.Summe), st);
+                int i = t.Rows.Add(x.Nr, x.Datum.ToString("dd.MM.yy"), x.KundeKurz, pos, x.Lieferung == "abholung" ? "Abholung" : x.Lieferung == "versand" ? "Versand" : x.Lieferung == "liefern" ? "Lieferung" : "–", Fmt.Eur(x.Summe), st);
                 t.Rows[i].Tag = x;
                 if (x.Nr == merk) t.CurrentCell = t.Rows[i].Cells[0];
             }
