@@ -56,6 +56,12 @@ namespace DruckManager
         {
             Thread.Sleep(20000);   // Programmstart nicht ausbremsen
             lock (Sperre) foreach (var x in Eintraege) if ((x.Virtuell ?? "").StartsWith("Fehler: Slicer hat keinen G-Code erzeugt") && !x.Virtuell.Contains("–")) x.Virtuell = "";
+            if (!Einst.Grob1193)
+            {
+                // ersatzweise nur als Modelle geslicte Projekte einmal neu rechnen, damit der Grund festgehalten wird
+                lock (Sperre) foreach (var x in Eintraege) if (x.Quelle == 4 && (x.Virtuell ?? "").Contains("nur Modelle") && !x.Virtuell.Contains("Projekt:")) x.Virtuell = "";
+                Einst.Grob1193 = true; SpeichereEinst();
+            }
             if (!Einst.Eigene171)
             {
                 // bis 1.7.0 wurden eigene Kobra-X-Projekte mit dem vorgeschlagenen Profil statt mit ihren eigenen Einstellungen geslict
@@ -169,6 +175,7 @@ namespace DruckManager
             // 3MF mit Einstellungen des Erstellers klappt nicht immer -> nur die Modelle mit der Kobra-X-Vorlage slicen
             if (ergebnis.StartsWith("Fehler") && e.Endung == "3MF" && Slicer.HatSlicerDaten(quelle) && !ergebnis.Contains("Vorlage"))
             {
+                if (string.IsNullOrEmpty(eigenerFehler)) eigenerFehler = ergebnis.Substring(7).Trim();
                 string zweiter = Versuch(e, quelle, laengeVorher, profil, stuetzen, false);
                 if (!zweiter.StartsWith("Fehler")) return zweiter + " (nur Modelle" + (string.IsNullOrEmpty(eigenerFehler) ? "" : "; Projekt: " + eigenerFehler) + ")";
             }

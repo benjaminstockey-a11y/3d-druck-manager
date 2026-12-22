@@ -55,6 +55,7 @@ namespace DruckManager
         public bool Testversionen { get; set; }
         public bool VirtuellAus { get; set; }
         public bool Eigene171 { get; set; }
+        public bool Grob1193 { get; set; }
         public string FotoOrdner { get; set; }        // Filament-Fotos vom Handy
         public string GoogleVisionKey { get; set; }   // leer = Windows-Texterkennung
         public string ServerUrl { get; set; }         // eigener Google-Server (Apps-Script-Web-App) fuer Etikett-Fotos
