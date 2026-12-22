@@ -176,6 +176,7 @@ namespace DruckManager
             leiste = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, BackColor = Design.Kopf, ForeColor = Design.KopfText, Padding = new Padding(14, 10, 14, 10), Renderer = new KopfRenderer(), AutoSize = true, Font = Design.Schrift(9.5f) };
             var burger = new ToolStripDropDownButton("☰") { ShowDropDownArrow = false, Font = Design.Schrift(14f), ForeColor = Design.KopfText, Padding = new Padding(8, 0, 8, 2), Margin = new Padding(0, 0, 8, 0), ToolTipText = "Menü" };
             var logo = new ToolStripLabel("◆") { Font = Design.Fett(14f), ForeColor = Design.Akzent, Margin = new Padding(0, 0, 6, 0) };
+            try { var ic = Programm.AppIcon(); if (ic != null) { logo.Text = ""; logo.Image = new Bitmap(ic.ToBitmap(), new Size(24, 24)); logo.ImageScaling = ToolStripItemImageScaling.None; } } catch (Exception) { }
             var titel = new ToolStripLabel(Programm.Anzeige) { Font = Design.Fett(13f), ForeColor = Color.White, Margin = new Padding(0, 0, 22, 0) };
             navStart = Knopf("Start", (s, a) => Ansicht(3));
             navModelle = Knopf("Modelle", (s, a) => Ansicht(0));
