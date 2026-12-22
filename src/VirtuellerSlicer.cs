@@ -130,8 +130,10 @@ namespace DruckManager
         }
 
         // ein Eintrag: Projekt mit Kobra-X-Vorlage + Profil bauen, per Kommandozeile slicen, G-Code auswerten
+        string eigenerFehler;
         string SliceEinen(Eintrag e)
         {
+            eigenerFehler = null;
             string quelle = Pfad(e);
             if (!File.Exists(quelle)) return "Fehler: Datei fehlt";
             long laengeVorher = new FileInfo(quelle).Length;
@@ -155,6 +157,7 @@ namespace DruckManager
                 {
                     string eigen = Versuch(e, quelle, laengeVorher, null, false, true);
                     if (!eigen.StartsWith("Fehler")) return eigen;
+                    eigenerFehler = eigen.Substring(7).Trim();
                 }
             }
 
@@ -167,7 +170,7 @@ namespace DruckManager
             if (ergebnis.StartsWith("Fehler") && e.Endung == "3MF" && Slicer.HatSlicerDaten(quelle) && !ergebnis.Contains("Vorlage"))
             {
                 string zweiter = Versuch(e, quelle, laengeVorher, profil, stuetzen, false);
-                if (!zweiter.StartsWith("Fehler")) return zweiter + " (nur Modelle)";
+                if (!zweiter.StartsWith("Fehler")) return zweiter + " (nur Modelle" + (string.IsNullOrEmpty(eigenerFehler) ? "" : "; Projekt: " + eigenerFehler) + ")";
             }
             return ergebnis;
         }

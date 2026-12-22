@@ -707,6 +707,13 @@ namespace DruckManager
                 d.Controls.Add(lv); d.Controls.Add(unten); d.Controls.Add(kopf);
                 d.CancelButton = ab;
                 if (d.ShowDialog(this) != DialogResult.OK) return;
+                // die behaltene Datei bekommt die besten Werte der Gruppe (selbst geslict > automatisch > geschaetzt)
+                foreach (var g in gruppen)
+                {
+                    var bester = g.Where(x => x.Quelle == 3).OrderByDescending(x => x.Sekunden).FirstOrDefault();
+                    if (bester != null && g[0].Quelle != 3)
+                    { g[0].Gramm = bester.Gramm; g[0].Sekunden = bester.Sekunden; g[0].Quelle = 3; }
+                }
                 int n = 0;
                 foreach (ListViewItem it in lv.Items)
                 {
@@ -837,7 +844,7 @@ namespace DruckManager
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
             if (e.Quelle > 0)
             {
-                bool schaetz = e.Quelle == 2;
+                bool schaetz = e.Quelle == 2 || (e.Quelle == 4 && (e.Virtuell ?? "").Contains("nur Modelle"));
                 string preis = (schaetz ? "≈ " : "") + Fmt.Eur(Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Verkauf);
                 var f = Design.Fett(8.5f);
                 int w = TextRenderer.MeasureText(g, preis, f, Size.Empty, TextFormatFlags.NoPadding).Width + 12;
@@ -1095,12 +1102,14 @@ namespace DruckManager
             }
             else
             {
-                string pre = e.Quelle == 2 ? "≈ " : "";
+                bool grob = e.Quelle == 4 && (e.Virtuell ?? "").Contains("nur Modelle");
+                string pre = e.Quelle == 2 || grob ? "≈ " : "";
                 lWerte.Text = "Gewicht: " + pre + Fmt.Gramm(e.Gramm) + "\nDruckzeit: " + pre + Fmt.Zeit(e.Sekunden) + "\nGröße: " + groesse;
                 bool kommt = bib.BrauchtVirtuell(e) && !bib.Einst.VirtuellAus;
                 if (kommt) bib.VirtuellVorziehen(e);
                 string fehler = (e.Virtuell ?? "").StartsWith("Fehler") ? "\nHintergrund-Slicer: " + e.Virtuell.Substring(7).Trim() : "";
                 if (e.Quelle == 2) { lQuelle.Text = kommt ? "Vorläufig geschätzt – wird gerade im Hintergrund mit deinem Kobra-X-Profil geslict." : "Geschätzt aus dem Modell (Wände ca. 1 mm, 15 % Füllung, PLA)." + fehler; lQuelle.ForeColor = Orange; }
+                else if (grob) { lQuelle.Text = "≈ Nur grob: Das Projekt ließ sich im Hintergrund nicht mit seinen eigenen Einstellungen slicen (z. B. mehrfarbig) – berechnet wurde nur das Modell, einfarbig. Einmal im Slicer slicen, dann übernimmt das Programm die echten Werte."; lQuelle.ForeColor = Orange; }
                 else if (e.Quelle == 4) { lQuelle.Text = string.IsNullOrEmpty(e.Virtuell) ? "✓ Automatisch geslict – wird gerade neu berechnet" : "✓ Automatisch im Hintergrund geslict (Kobra X, " + ((e.Virtuell ?? "").StartsWith("eigene") ? "" : "Profil ") + e.Virtuell + ")"; lQuelle.ForeColor = Gruen; }
                 else if (e.Quelle == 3) { lQuelle.Text = "✓ Von dir geslict (Werte aus deinem Slicer)"; lQuelle.ForeColor = Gruen; }
                 else { lQuelle.Text = kommt ? "Werte vom Ersteller – wird gerade im Hintergrund für deinen Kobra X neu geslict." : "Werte aus der Datei – vom Ersteller geslict, evtl. mit anderem Drucker/Profil." + fehler; lQuelle.ForeColor = Color.DimGray; }
