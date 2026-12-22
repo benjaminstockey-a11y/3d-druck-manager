@@ -56,6 +56,7 @@ namespace DruckManager
         public bool VirtuellAus { get; set; }
         public bool Eigene171 { get; set; }
         public bool Grob1193 { get; set; }
+        public bool Platten1195 { get; set; }
         public string FotoOrdner { get; set; }        // Filament-Fotos vom Handy
         public string GoogleVisionKey { get; set; }   // leer = Windows-Texterkennung
         public string ServerUrl { get; set; }         // eigener Google-Server (Apps-Script-Web-App) fuer Etikett-Fotos
@@ -957,6 +958,15 @@ namespace DruckManager
                     Einst.Bereinigt150 = true;
                     try { SpeichereEinst(); } catch (Exception) { }
                 }
+                if (!Einst.Platten1195)
+                {
+                    // einmalig: G-Codes der letzten 24 Stunden neu einlesen (bis 1.19.4 zaehlte bei mehreren Platten nur die letzte)
+                    var alt = DateTime.Now.AddSeconds(-10);
+                    foreach (string f in Directory.GetFiles(SlicerTemp, "*.gcode", SearchOption.AllDirectories))
+                        if ((DateTime.Now - File.GetLastWriteTime(f)).TotalHours < 24) lock (tempGcodes) tempGcodes[f] = alt;
+                    Einst.Platten1195 = true;
+                    try { SpeichereEinst(); } catch (Exception) { }
+                }
                 if (tempTimer == null) tempTimer = new System.Threading.Timer(_ => PruefeTempGcodes(), null, 3000, 3000);
             }
             catch (Exception ex) { Melde("Slicer-Ordner kann nicht beobachtet werden: " + ex.Message); }
@@ -1031,7 +1041,34 @@ namespace DruckManager
             if (l.Count == 0) l = FindeQuellen(Path.GetFileName(origin));
             if (l.Count == 0) { Melde("Geslict: " + Path.GetFileName(origin) + " – keine passende Datei in der Sammlung"); return; }
             Dictionary<string, int> objekte = null;
-            if (l.Count == 1) { if (instanzen > 1) objekte = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { { l[0].Name, instanzen } }; }
+            if (l.Count == 1)
+            {
+                // eine Datei mit mehreren Druckplatten: jede Platte hat ihren eigenen G-Code (.<pid>.<platte>.gcode) – zusammenzaehlen
+                int platten = 1;
+                try
+                {
+                    var m0 = Regex.Match(Path.GetFileName(gcode), @"^\.(\d+)\.(\d+)\.gcode$", RegexOptions.IgnoreCase);
+                    if (m0.Success)
+                    {
+                        DateTime jetzt = File.GetLastWriteTime(gcode);
+                        double gs = 0, ss = 0;
+                        foreach (string f in Directory.GetFiles(Path.GetDirectoryName(gcode), "." + m0.Groups[1].Value + ".*.gcode"))
+                        {
+                            if (!Regex.IsMatch(Path.GetFileName(f), @"^\.\d+\.\d+\.gcode$", RegexOptions.IgnoreCase)) continue;
+                            if (Math.Abs((File.GetLastWriteTime(f) - jetzt).TotalMinutes) > 60) continue;   // alte Platten-Ergebnisse nicht mitzaehlen
+                            double g1, s1;
+                            using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                            using (var r = new StreamReader(fs, Encoding.UTF8)) Kosten.GcodeInfo(r, out g1, out s1);
+                            if (g1 > 0) { gs += g1; ss += s1; }
+                        }
+                        int n = Directory.GetFiles(Path.GetDirectoryName(gcode), "." + m0.Groups[1].Value + ".*.gcode").Length;
+                        if (n > 1 && gs >= g) { g = gs; sek = ss; platten = n; instanzen = 1; }
+                    }
+                }
+                catch (Exception) { }
+                if (instanzen > 1) objekte = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { { l[0].Name, instanzen } };
+                if (platten > 1) Melde("Geslict: " + l[0].Name + " – " + platten + " Platten zusammen: " + Fmt.Gramm(g) + ", " + Fmt.Zeit(sek));
+            }
             else objekte = Slicer.ObjekteAusGcode(gcode);   // Projekt: nur die Teile dieser Platte
             Verteile(l, g, sek, objekte, Path.GetFileName(origin));
         }
