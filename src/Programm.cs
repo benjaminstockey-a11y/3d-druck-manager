@@ -109,6 +109,7 @@ namespace DruckManager
                 Verknuepfung(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Anzeige + ".lnk"), InstallExe, "");
                 string start = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Anzeige + ".lnk");
                 Verknuepfung(start, InstallExe, "");
+                SymbolCacheErneuern();
 
                 using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.SetValue(Name, "\"" + InstallExe + "\" --tray");
                 using (var k = Registry.CurrentUser.CreateSubKey(UninstKey))
@@ -143,6 +144,28 @@ namespace DruckManager
                     else if (k.GetValue(Name) != null) k.DeleteValue(Name);
                 }
             }
+        }
+
+        [System.Runtime.InteropServices.DllImport("shell32.dll")]
+        static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
+
+        // Windows merkt sich Programmsymbole; nach neuem Symbol den Zwischenspeicher auffrischen
+        static void SymbolCacheErneuern()
+        {
+            try
+            {
+                // auch an die Taskleiste angeheftete Verknuepfung neu schreiben, damit sie das neue Symbol holt
+                string pins = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+                if (Directory.Exists(pins))
+                    foreach (var alt in new[] { Name + ".lnk", Anzeige + ".lnk" })
+                    {
+                        string pl = Path.Combine(pins, alt);
+                        if (File.Exists(pl)) { Verknuepfung(pl, InstallExe, ""); File.SetLastWriteTime(pl, DateTime.Now); }
+                    }
+            }
+            catch (Exception) { }
+            try { Process.Start(new ProcessStartInfo("ie4uinit.exe", "-show") { CreateNoWindow = true, UseShellExecute = false }); } catch (Exception) { }
+            try { SHChangeNotify(0x08000000, 0x1000, IntPtr.Zero, IntPtr.Zero); } catch (Exception) { }   // SHCNE_ASSOCCHANGED, SHCNF_FLUSH
         }
 
         static void Verknuepfung(string lnk, string ziel, string args)
