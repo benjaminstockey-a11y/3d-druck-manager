@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -8,7 +8,7 @@ namespace DruckManager
     public class EinstellungenFenster : Form
     {
         readonly Bibliothek bib;
-        TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere, tFotos, tServer, tKey, tSich; CheckBox cSich;
+        TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere, tFotos, tServer, tKey, tSich, tStaffel; CheckBox cSich;
         CheckBox cUeb, cAuto, cTest, cVirt;
         NumericUpDown nFil, nStrom, nWatt, nFehl, nVersch, nArbeit, nLohn, nAuf, nMin, nRund;
 
@@ -84,6 +84,11 @@ namespace DruckManager
             nMin = Zahl("Mindestpreis €", st.Mindestpreis, 0.5m, 2, 360, ref y);
             nRund = Zahl("Aufrunden auf €", st.Runden, 0.1m, 2, 360, ref y);
             y = Math.Max(y, y1) + 6;
+            Controls.Add(new Label { Text = "Mengenrabatt", Left = 14, Top = y + 3, Width = 170 });
+            tStaffel = new TextBox { Left = 189, Top = y, Width = 457, Text = st.Mengenrabatt ?? Einstellungen.StaffelStandard };
+            Controls.Add(tStaffel); y += 28;
+            Hinweis("Stückzahl:Rabatt in %, mit ; getrennt – z. B. „5:10; 10:15; 25:20“ = ab 5 Stück 10 %, ab 10 Stück 15 %, ab 25 Stück 20 %. Leer = kein Mengenrabatt. Gilt im Angebot, in der Rechnung und bei „Stück“ in den Details.", ref y);
+            y += 6;
 
             cAuto = new CheckBox { Left = 14, Top = y, Width = 600, Text = "Mit Windows starten (im Hintergrund, Downloads überwachen)", Checked = Programm.Autostart };
             Controls.Add(cAuto); y += 30;
@@ -161,6 +166,7 @@ namespace DruckManager
             st.Vorlage3mf = tVorlage.Text.Trim();
             st.Filament = (double)nFil.Value; st.Strom = (double)nStrom.Value; st.Watt = (double)nWatt.Value; st.Fehldruck = (double)nFehl.Value;
             st.Verschleiss = (double)nVersch.Value; st.ArbeitMin = (double)nArbeit.Value; st.Stundenlohn = (double)nLohn.Value; st.Aufschlag = (double)nAuf.Value;
+            st.Mengenrabatt = tStaffel.Text.Trim();
             st.Mindestpreis = (double)nMin.Value; st.Runden = (double)nRund.Value;
             st.Testversionen = cTest.Checked;
             st.VirtuellAus = !cVirt.Checked;

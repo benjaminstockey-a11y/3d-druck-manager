@@ -1140,14 +1140,14 @@ namespace DruckManager
                 else if (e.Quelle == 3) { lQuelle.Text = "✓ Von dir geslict (Werte aus deinem Slicer)"; lQuelle.ForeColor = Gruen; }
                 else { lQuelle.Text = kommt ? "Werte vom Ersteller – wird gerade im Hintergrund für deinen Kobra X neu geslict." : "Werte aus der Datei – vom Ersteller geslict, evtl. mit anderem Drucker/Profil." + fehler; lQuelle.ForeColor = Color.DimGray; }
                 int stk = (int)nStueck.Value;
-                var x = Preis.Fuer(e, bib.Einst); int drucke = Preis.Drucke(e, stk);
+                var x = Preis.FuerMenge(e, stk, bib.Einst); int drucke = Preis.Drucke(e, stk);
                 lKosten.Text = string.Format("Filament (+{0:0} % Fehldrucke)\nStrom\nVerschleiß Drucker\nArbeitszeit ({1:0} min)", bib.Einst.Fehldruck, bib.Einst.ArbeitMin);
                 lKostenW.Text = Fmt.Eur(x.Filament) + "\n" + Fmt.Eur(x.Strom) + "\n" + Fmt.Eur(x.Verschleiss) + "\n" + Fmt.Eur(x.Arbeit);
                 lSelbst.Text = "= Selbstkosten je Stück"; lSelbstW.Text = Fmt.Eur(x.Selbstkosten);
                 double aufschlag = x.Selbstkosten * bib.Einst.Aufschlag / 100.0;
                 double rest = x.Verkauf - x.Selbstkosten - aufschlag;
                 bool mindest = x.Verkauf <= bib.Einst.Mindestpreis + 0.001 && x.Selbstkosten + aufschlag < bib.Einst.Mindestpreis;
-                lAuf.Text = string.Format("+ {0:0} % Gewinnaufschlag\n", bib.Einst.Aufschlag) + (mindest ? "+ bis zum Mindestpreis" : "+ aufgerundet auf " + Fmt.Eur(bib.Einst.Runden).Replace(" €", "") + " €");
+                lAuf.Text = string.Format("+ {0:0} % Gewinnaufschlag\n", bib.Einst.Aufschlag) + (x.Rabatt > 0 ? "− " + x.Rabatt.ToString("0.#") + " % Mengenrabatt (ab " + stk + " Stk.), gerundet" : mindest ? "+ bis zum Mindestpreis" : "+ aufgerundet auf " + Fmt.Eur(bib.Einst.Runden).Replace(" €", "") + " €");
                 lAufW.Text = Fmt.Eur(aufschlag) + "\n" + Fmt.Eur(rest);
                 lVerkaufTitel.Text = "Verkauf je Stück (Gewinn " + Fmt.Eur(x.Gewinn) + ")";
                 lVerkauf.Text = pre + Fmt.Eur(x.Verkauf);

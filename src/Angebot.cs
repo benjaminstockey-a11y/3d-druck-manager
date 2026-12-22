@@ -163,7 +163,7 @@ namespace DruckManager
     // ------------------------------------------------------------------ Angebot erstellen
     public static class Angebot
     {
-        public class Posten { public Eintrag E; public string Text; public int Menge; public double Preis; public bool Versand; }
+        public class Posten { public Eintrag E; public string Text; public int Menge; public double Preis; public bool Versand; public bool Manuell; }
         public const string EMAIL = "bens3dstudio@gmail.com";
         static readonly string[] ZahlArten = { "Keine Angabe", "Vorkasse per Überweisung", "PayPal", "Vorkasse per Überweisung oder PayPal", "Bar bei Abholung/Lieferung" };
         static string zahlArt = "", zahlDaten = "";
@@ -182,7 +182,7 @@ namespace DruckManager
                 Posten = modelle.Where(x => x.Key != null).Select(x => new AngebotPosten
                 {
                     Datei = x.Key.Datei, Text = Path.GetFileNameWithoutExtension(x.Key.Name), Menge = Math.Max(1, x.Value),
-                    Preis = x.Key.Quelle > 0 ? Preis.Fuer(x.Key, st).Verkauf : 0
+                    Preis = x.Key.Quelle > 0 ? Preis.FuerMenge(x.Key, Math.Max(1, x.Value), st).Verkauf : 0
                 }).ToList()
             };
             if (daten.Posten.Count == 0) return;
@@ -198,7 +198,7 @@ namespace DruckManager
             var posten = (daten.Posten ?? new List<AngebotPosten>()).Select(x =>
             {
                 Eintrag e = null; if (!string.IsNullOrEmpty(x.Datei)) nachDatei.TryGetValue(x.Datei, out e);
-                return new Posten { E = e, Text = x.Text, Menge = Math.Max(1, x.Menge), Preis = x.Preis, Versand = x.Versand };
+                return new Posten { E = e, Text = x.Text, Menge = Math.Max(1, x.Menge), Preis = x.Preis, Versand = x.Versand, Manuell = x.Manuell };
             }).ToList();
             bool erstellt = false;
             bool re = daten.IstRechnung;
@@ -281,7 +281,20 @@ namespace DruckManager
                 };
                 nRabatt.ValueChanged += (s, a) => rechnen(); cRabArt.SelectedIndexChanged += (s, a) => rechnen();
                 cMwst.CheckedChanged += (s, a) => rechnen(); nSatz.ValueChanged += (s, a) => rechnen();
-                g.CellEndEdit += (s, a) => rechnen();
+                g.CellEndEdit += (s, a) =>
+                {
+                    if (a.RowIndex >= 0 && a.RowIndex < posten.Count)
+                    {
+                        var pp = posten[a.RowIndex];
+                        if (a.ColumnIndex == 2) pp.Manuell = Math.Abs(ShopLinks.PreisLesen(Convert.ToString(g.Rows[a.RowIndex].Cells[2].Value)) - pp.Preis) > 0.001 || pp.Manuell;
+                        if (a.ColumnIndex == 1 && pp.E != null && !pp.Manuell && pp.E.Quelle > 0)
+                        {
+                            int m; int menge = int.TryParse(Convert.ToString(g.Rows[a.RowIndex].Cells[1].Value), out m) && m > 0 ? m : 1;
+                            g.Rows[a.RowIndex].Cells[2].Value = Preis.FuerMenge(pp.E, menge, st).Verkauf.ToString("0.00", de);
+                        }
+                    }
+                    rechnen();
+                };
                 d.Controls.Add(g);
                 y += 306;
                 // weitere Positionen: Zubehoer aus dem Lager, freie Zeile, entfernen
@@ -407,7 +420,12 @@ namespace DruckManager
                             {
                                 // schon im Angebot? dann Menge erhoehen statt doppelte Zeile
                                 int vorh = posten.FindIndex(pp => pp.E != null && pp.E.Datei == x.Datei);
-                                if (vorh >= 0) { posten[vorh].Menge++; g.Rows[vorh].Cells[1].Value = posten[vorh].Menge; continue; }
+                                if (vorh >= 0)
+                                {
+                                    posten[vorh].Menge++; g.Rows[vorh].Cells[1].Value = posten[vorh].Menge;
+                                    if (!posten[vorh].Manuell && x.Quelle > 0) g.Rows[vorh].Cells[2].Value = Preis.FuerMenge(x, posten[vorh].Menge, st).Verkauf.ToString("0.00", de);
+                                    continue;
+                                }
                                 neu(new Posten { E = x, Text = Path.GetFileNameWithoutExtension(x.Name), Menge = 1, Preis = x.Quelle > 0 ? Preis.Fuer(x, st).Verkauf : 0 });
                             }
                         }
@@ -536,7 +554,7 @@ namespace DruckManager
                         if (!string.IsNullOrEmpty(daten.Pdf) && !string.Equals(daten.Pdf, pfad, StringComparison.OrdinalIgnoreCase) && File.Exists(daten.Pdf)) try { File.Delete(daten.Pdf); } catch (Exception) { }
                         daten.Nr = tNr.Text.Trim(); daten.Kunde = tKunde.Text; daten.Absender = tAbs.Text; daten.Fuss = tFuss.Text; daten.Tage = (int)nTage.Value;
                         daten.Klein = cKlein.Checked; daten.Technik = cTech.Checked; daten.Pdf = pfad; daten.Geaendert = DateTime.Now;
-                        daten.Posten = posten.Select(x => new AngebotPosten { Datei = x.E != null ? x.E.Datei : null, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand }).ToList();
+                        daten.Posten = posten.Select(x => new AngebotPosten { Datei = x.E != null ? x.E.Datei : null, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand, Manuell = x.Manuell }).ToList();
                         if (string.IsNullOrEmpty(daten.Status)) daten.Status = "offen";
                         AngebotSpeicher.Speichern(daten);
                         st.AngebotTechnik = cTech.Checked;
@@ -691,7 +709,7 @@ namespace DruckManager
     }
 
     // ------------------------------------------------------------------ gespeicherte Angebote
-    public class AngebotPosten { public string Datei { get; set; } public string Text { get; set; } public int Menge { get; set; } public double Preis { get; set; } public bool Versand { get; set; } }
+    public class AngebotPosten { public string Datei { get; set; } public string Text { get; set; } public int Menge { get; set; } public double Preis { get; set; } public bool Versand { get; set; } public bool Manuell { get; set; } }
 
     public class AngebotDaten
     {
@@ -745,7 +763,7 @@ namespace DruckManager
         public AngebotDaten Kopie()
         {
             return new AngebotDaten { Rabatt = Rabatt, RabattProzent = RabattProzent, Art = Art, Zahlung = Zahlung, ZahlDaten = ZahlDaten, Lieferung = Lieferung, MwSt = MwSt, MwStSatz = MwStSatz, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
-                Posten = (Posten ?? new List<AngebotPosten>()).Select(x => new AngebotPosten { Datei = x.Datei, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand }).ToList() };
+                Posten = (Posten ?? new List<AngebotPosten>()).Select(x => new AngebotPosten { Datei = x.Datei, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand, Manuell = x.Manuell }).ToList() };
         }
     }
 

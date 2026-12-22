@@ -52,6 +52,19 @@ namespace DruckManager
         public double Stundenlohn { get; set; }
         public double Aufschlag { get; set; }
         public double Mindestpreis { get; set; }
+        public string Mengenrabatt { get; set; }          // "5:10;10:15" = ab 5 Stk 10 %, ab 10 Stk 15 %; null = Standard
+        public const string StaffelStandard = "5:10; 10:15; 25:20; 50:25";
+        public double StaffelRabatt(int menge)
+        {
+            double r = 0;
+            foreach (var teil in (Mengenrabatt ?? StaffelStandard).Split(';'))
+            {
+                var kv = teil.Split(':'); int ab; double pz;
+                if (kv.Length == 2 && int.TryParse(kv[0].Trim(), out ab) && double.TryParse(kv[1].Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out pz)
+                    && menge >= ab && pz > r) r = Math.Min(90, pz);
+            }
+            return r;
+        }
         public double Runden { get; set; }
         public bool Ueberwachen { get; set; }
         public bool Testversionen { get; set; }
@@ -115,6 +128,26 @@ namespace DruckManager
         public static Preis Rechne(double g, double s, Einstellungen p) { return Rechne(g, s, p, 1); }
         // Preis je Stueck einer Datei: Filament, Zeit und Arbeitszeit der Platte werden auf die Teile darauf verteilt
         public static Preis Fuer(Eintrag e, Einstellungen p) { int n = e.Platte; return Rechne(e.Gramm / n, e.Sekunden / n, p, n); }
+        // Preis je Stueck bei einer bestimmten Menge: Arbeitszeit je Druck auf die Stueckzahl verteilt, dazu Mengenrabatt aus den Einstellungen
+        public static Preis FuerMenge(Eintrag e, int menge, Einstellungen p)
+        {
+            menge = Math.Max(1, menge);
+            var x = Fuer(e, p);
+            int drucke = Drucke(e, menge);
+            // Arbeitszeit: je Druck einmal, verteilt auf alle Stueck (bei vollen Platten wie Fuer, bei halbvoller Platte etwas mehr)
+            double arbeit = drucke * p.ArbeitMin / 60.0 * p.Stundenlohn / menge;
+            x.Selbstkosten += arbeit - x.Arbeit; x.Arbeit = arbeit;
+            double rab = menge > 1 ? p.StaffelRabatt(menge) : 0;
+            double roh = x.Selbstkosten * (1 + p.Aufschlag / 100.0) * (1 - rab / 100.0);
+            double min = p.Mindestpreis * (1 - rab / 100.0);
+            x.Verkauf = p.Runden > 0 ? Math.Ceiling(roh / p.Runden - 1e-9) * p.Runden : roh;
+            if (x.Verkauf < min) x.Verkauf = p.Runden > 0 ? Math.Ceiling(min / p.Runden - 1e-9) * p.Runden : min;
+            if (x.Verkauf < x.Selbstkosten) x.Verkauf = p.Runden > 0 ? Math.Ceiling(x.Selbstkosten / p.Runden - 1e-9) * p.Runden : x.Selbstkosten;
+            x.Gewinn = x.Verkauf - x.Selbstkosten; x.Rabatt = rab;
+            return x;
+        }
+        public double Rabatt;   // Mengenrabatt in %, nur bei FuerMenge
+
         // wie viele Drucke braucht man fuer so viele Stueck
         public static int Drucke(Eintrag e, int stueck) { int n = e.Platte; return Math.Max(1, (stueck + n - 1) / n); }
         // stueckProDruck = Teile auf einer Platte: die Arbeitszeit des Drucks verteilt sich auf sie
