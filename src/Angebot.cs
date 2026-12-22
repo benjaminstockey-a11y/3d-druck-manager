@@ -174,7 +174,7 @@ namespace DruckManager
             {
                 Datum = DateTime.Now, Tage = 14, Absender = string.IsNullOrWhiteSpace(st.AngebotAbsender) ? "Ben's 3D Studio" : st.AngebotAbsender,
                 Fuss = string.IsNullOrWhiteSpace(st.AngebotFuss) ? "Vielen Dank für Ihre Anfrage! Alle Teile werden im FDM-3D-Druck gefertigt. Farbe und Material nach Absprache." : st.AngebotFuss,
-                Klein = st.AngebotKleinunternehmer, Technik = st.AngebotTechnik, Status = "offen",
+                Klein = st.AngebotKleinunternehmer, Technik = st.AngebotTechnik, MwSt = st.AngebotMwSt, MwStSatz = st.AngebotMwStSatz, Status = "offen",
                 Posten = modelle.Where(x => x.Key != null).Select(x => new AngebotPosten
                 {
                     Datei = x.Key.Datei, Text = Path.GetFileNameWithoutExtension(x.Key.Name), Menge = Math.Max(1, x.Value),
@@ -213,8 +213,13 @@ namespace DruckManager
                 var tNr = new TextBox { Left = 110, Top = y, Width = 130, Text = istNeu || string.IsNullOrEmpty(daten.Nr) ? "A-" + DateTime.Now.Year + "-" + nr.ToString("000") : daten.Nr };
                 lab("Gültig (Tage)", 270, y + 4);
                 var nTage = new NumericUpDown { Left = 360, Top = y, Width = 60, Minimum = 1, Maximum = 365, Value = Math.Max(1, Math.Min(365, daten.Tage > 0 ? daten.Tage : 14)) };
-                var cKlein = new CheckBox { Left = 440, Top = y + 2, Width = 390, Text = "Kleinunternehmer-Hinweis (§ 19 UStG, keine USt.)", Checked = daten.Klein };
-                d.Controls.Add(tNr); d.Controls.Add(nTage); d.Controls.Add(cKlein);
+                var cKlein = new CheckBox { Left = 440, Top = y + 2, Width = 215, Text = "Kleinunternehmer (§ 19 UStG)", Checked = daten.Klein };
+                var cMwst = new CheckBox { Left = 662, Top = y + 2, Width = 92, Text = "+ MwSt.", Checked = daten.MwSt && !daten.Klein };
+                var nSatz = new NumericUpDown { Left = 756, Top = y, Width = 50, Minimum = 0, Maximum = 99, DecimalPlaces = 0, Value = (decimal)Math.Max(0, Math.Min(99, daten.MwStSatz > 0 ? daten.MwStSatz : (st.AngebotMwStSatz > 0 ? st.AngebotMwStSatz : 19))) };
+                lab("%", 808, y + 4);
+                d.Controls.Add(tNr); d.Controls.Add(nTage); d.Controls.Add(cKlein); d.Controls.Add(cMwst); d.Controls.Add(nSatz);
+                cKlein.CheckedChanged += (s, a) => { if (cKlein.Checked) cMwst.Checked = false; };
+                cMwst.CheckedChanged += (s, a) => { if (cMwst.Checked) cKlein.Checked = false; };
                 y += 36;
 
                 var g = new DataGridView
@@ -243,8 +248,14 @@ namespace DruckManager
                         r.Cells[3].Value = Fmt.Eur(pr * posten[i].Menge);
                         sum += pr * posten[i].Menge;
                     }
-                    lSumme.Text = "Summe: " + Fmt.Eur(sum);
+                    if (cMwst.Checked)
+                    {
+                        double ust = Math.Round(sum * (double)nSatz.Value / 100.0, 2);
+                        lSumme.Text = "Netto " + Fmt.Eur(sum) + "   ·   MwSt. " + nSatz.Value + " % " + Fmt.Eur(ust) + "   ·   Gesamt " + Fmt.Eur(sum + ust);
+                    }
+                    else lSumme.Text = "Summe: " + Fmt.Eur(sum);
                 };
+                cMwst.CheckedChanged += (s, a) => rechnen(); nSatz.ValueChanged += (s, a) => rechnen();
                 g.CellEndEdit += (s, a) => rechnen();
                 d.Controls.Add(g);
                 y += 306;
@@ -337,7 +348,8 @@ namespace DruckManager
                         string pfad = Path.Combine(ordner, name.Trim() + ".pdf");
                         if (istNeu) daten.Datum = DateTime.Now;
                         string liefNeu = cUeb.SelectedIndex == 1 ? "abholung" : cUeb.SelectedIndex == 2 ? "versand" : cUeb.SelectedIndex == 3 ? "liefern" : "";
-                        Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked, daten.Datum, liefNeu);
+                        Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked, daten.Datum, liefNeu, cMwst.Checked ? (double)nSatz.Value : -1);
+                        daten.MwSt = cMwst.Checked; daten.MwStSatz = (double)nSatz.Value; st.AngebotMwSt = cMwst.Checked; st.AngebotMwStSatz = (double)nSatz.Value;
                         daten.Lieferung = liefNeu;
                         var vp = posten.FirstOrDefault(x => x.Versand);
                         if (vp != null && vp.Preis > 0) { if (liefNeu == "liefern") st.AngebotLieferPreis = vp.Preis; else if (liefNeu == "versand") st.AngebotVersandPreis = vp.Preis; }
@@ -364,7 +376,7 @@ namespace DruckManager
             return erstellt;
         }
 
-        static void Erzeugen(string pfad, Bibliothek bib, List<Posten> posten, string absender, string kunde, string nr, int tage, bool klein, string fuss, bool technik, DateTime datum, string lieferung)
+        static void Erzeugen(string pfad, Bibliothek bib, List<Posten> posten, string absender, string kunde, string nr, int tage, bool klein, string fuss, bool technik, DateTime datum, string lieferung, double mwst)
         {
             var pdf = new PdfSchreiber();
             Color text = Color.FromArgb(15, 23, 42), leise = Color.FromArgb(100, 116, 139), akzent = Color.FromArgb(37, 99, 235), rand = Color.FromArgb(226, 232, 240);
@@ -424,8 +436,19 @@ namespace DruckManager
                 pdf.Linie(L, y - 2, R, y - 2, rand);
             }
             y += 14;
+            if (mwst >= 0)
+            {
+                double ust = Math.Round(summe * mwst / 100.0, 2);
+                pdf.Text(R - 190, y - 4, "Summe netto", 10, false, leise);
+                pdf.Text(R - 8, y - 4, Fmt.Eur(summe), 10, false, text, 1);
+                y += 16;
+                pdf.Text(R - 190, y - 4, "zzgl. " + mwst.ToString("0.#", new CultureInfo("de-DE")) + " % MwSt.", 10, false, leise);
+                pdf.Text(R - 8, y - 4, Fmt.Eur(ust), 10, false, text, 1);
+                y += 22;
+                summe += ust;
+            }
             pdf.Rechteck(R - 200, y - 14, 200, 28, Color.FromArgb(239, 246, 255));
-            pdf.Text(R - 190, y + 4, "Gesamtsumme", 11, true, text);
+            pdf.Text(R - 190, y + 4, mwst >= 0 ? "Gesamt brutto" : "Gesamtsumme", 11, true, text);
             pdf.Text(R - 8, y + 4, Fmt.Eur(summe), 13, true, akzent, 1);
             y += 34;
             if (klein) { pdf.Text(R, y, "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.", 8.5f, false, leise, 1); y += 18; }
@@ -464,14 +487,17 @@ namespace DruckManager
         public bool Technik { get; set; }
         public string Status { get; set; }   // offen, angenommen, abgelehnt
         public string Lieferung { get; set; } // "", abholung, versand, liefern
+        public bool MwSt { get; set; }
+        public double MwStSatz { get; set; }
         public string Pdf { get; set; }
         public List<AngebotPosten> Posten { get; set; }
-        public double Summe { get { return (Posten ?? new List<AngebotPosten>()).Sum(x => x.Preis * x.Menge); } }
+        public double Netto { get { return (Posten ?? new List<AngebotPosten>()).Sum(x => x.Preis * x.Menge); } }
+        public double Summe { get { double n = Netto; return MwSt ? n + Math.Round(n * MwStSatz / 100.0, 2) : n; } }
         public string KundeKurz { get { return ((Kunde ?? "").Replace("\r", "").Split('\n').FirstOrDefault(x => x.Trim().Length > 0) ?? "").Trim(); } }
 
         public AngebotDaten Kopie()
         {
-            return new AngebotDaten { Lieferung = Lieferung, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
+            return new AngebotDaten { Lieferung = Lieferung, MwSt = MwSt, MwStSatz = MwStSatz, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
                 Posten = (Posten ?? new List<AngebotPosten>()).Select(x => new AngebotPosten { Datei = x.Datei, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand }).ToList() };
         }
     }

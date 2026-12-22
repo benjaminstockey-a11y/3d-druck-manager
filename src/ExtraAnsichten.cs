@@ -440,7 +440,7 @@ namespace DruckManager
             Knopf("✎  Bearbeiten", true, (s, a) => BearbeitenAuswahl());
             Knopf("＋  Neues Angebot", false, (s, a) =>
             {
-                var d = new AngebotDaten { Datum = DateTime.Now, Tage = 14, Status = "offen", Klein = bib.Einst.AngebotKleinunternehmer, Technik = bib.Einst.AngebotTechnik,
+                var d = new AngebotDaten { Datum = DateTime.Now, Tage = 14, Status = "offen", Klein = bib.Einst.AngebotKleinunternehmer, Technik = bib.Einst.AngebotTechnik, MwSt = bib.Einst.AngebotMwSt, MwStSatz = bib.Einst.AngebotMwStSatz,
                     Absender = string.IsNullOrWhiteSpace(bib.Einst.AngebotAbsender) ? "Ben's 3D Studio" : bib.Einst.AngebotAbsender, Fuss = bib.Einst.AngebotFuss ?? "",
                     Posten = new List<AngebotPosten> { new AngebotPosten { Text = "Neue Position", Menge = 1, Preis = 0 } } };
                 Angebot.Bearbeiten(FindForm(), bib, lager, d, true); Aktualisieren();
