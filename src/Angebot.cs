@@ -167,6 +167,7 @@ namespace DruckManager
         public const string EMAIL = "bens3dstudio@gmail.com";
         static readonly string[] ZahlArten = { "Keine Angabe", "Vorkasse per Überweisung", "PayPal", "Vorkasse per Überweisung oder PayPal", "Bar bei Abholung/Lieferung" };
         static string zahlArt = "", zahlDaten = "";
+        static AngebotDaten druck; static string druckNr = ""; static int druckTage = 14;
 
         // neues Angebot aus ausgewaehlten Modellen
         public static void Dialog(IWin32Window owner, Bibliothek bib, Lager lager, List<KeyValuePair<Eintrag, int>> modelle)
@@ -199,7 +200,9 @@ namespace DruckManager
                 return new Posten { E = e, Text = x.Text, Menge = Math.Max(1, x.Menge), Preis = x.Preis, Versand = x.Versand };
             }).ToList();
             bool erstellt = false;
-            using (var d = new Form { Text = istNeu ? "Angebot erstellen" : "Angebot " + daten.Nr + " bearbeiten", Width = 860, Height = 720, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(9.75f), BackColor = Design.Grund, MinimizeBox = false, ShowInTaskbar = false })
+            bool re = daten.IstRechnung;
+            string art = re ? "Rechnung" : "Angebot";
+            using (var d = new Form { Text = istNeu ? art + " erstellen" : art + " " + daten.Nr + " bearbeiten", Width = 860, Height = 720, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(9.75f), BackColor = Design.Grund, MinimizeBox = false, ShowInTaskbar = false })
             {
                 int y = 14;
                 Func<string, int, int, Label> lab = (t, x, yy) => { var l = new Label { Text = t, Left = x, Top = yy, AutoSize = true, ForeColor = Design.Leise, UseMnemonic = false }; d.Controls.Add(l); return l; };
@@ -210,10 +213,10 @@ namespace DruckManager
                 var tKunde = new TextBox { Left = 440, Top = y, Width = 386, Height = 86, Multiline = true, Text = daten.Kunde ?? "" };
                 d.Controls.Add(tAbs); d.Controls.Add(tKunde);
                 y += 96;
-                int nr = Math.Max(1, st.AngebotNummer + 1);
-                lab("Angebots-Nr.", 16, y + 4);
-                var tNr = new TextBox { Left = 110, Top = y, Width = 130, Text = istNeu || string.IsNullOrEmpty(daten.Nr) ? "A-" + DateTime.Now.Year + "-" + nr.ToString("000") : daten.Nr };
-                lab("Gültig (Tage)", 270, y + 4);
+                int nr = Math.Max(1, (re ? st.RechnungNummer : st.AngebotNummer) + 1);
+                lab(re ? "Rechnungs-Nr." : "Angebots-Nr.", 16, y + 4);
+                var tNr = new TextBox { Left = 110, Top = y, Width = 130, Text = istNeu || string.IsNullOrEmpty(daten.Nr) ? (re ? "R-" : "A-") + DateTime.Now.Year + "-" + nr.ToString("000") : daten.Nr };
+                lab(re ? "Zahlbar (Tage)" : "Gültig (Tage)", 260, y + 4);
                 var nTage = new NumericUpDown { Left = 360, Top = y, Width = 60, Minimum = 1, Maximum = 365, Value = Math.Max(1, Math.Min(365, daten.Tage > 0 ? daten.Tage : 14)) };
                 var cKlein = new CheckBox { Left = 440, Top = y + 2, Width = 215, Text = "Kleinunternehmer (§ 19 UStG)", Checked = daten.Klein };
                 var cMwst = new CheckBox { Left = 662, Top = y + 2, Width = 92, Text = "+ MwSt.", Checked = daten.MwSt && !daten.Klein };
@@ -223,6 +226,18 @@ namespace DruckManager
                 cKlein.CheckedChanged += (s, a) => { if (cKlein.Checked) cMwst.Checked = false; };
                 cMwst.CheckedChanged += (s, a) => { if (cMwst.Checked) cKlein.Checked = false; };
                 y += 36;
+                // nur Rechnung: Leistungsdatum, Steuernummer, Bezug
+                DateTimePicker dLeist = null; TextBox tSteuer = null;
+                if (re)
+                {
+                    lab("Leistungsdatum", 16, y + 4);
+                    dLeist = new DateTimePicker { Left = 120, Top = y, Width = 130, Format = DateTimePickerFormat.Short, Value = daten.Leistungsdatum > new DateTime(2000, 1, 1) ? daten.Leistungsdatum : DateTime.Today };
+                    lab("Steuernummer", 270, y + 4);
+                    tSteuer = new TextBox { Left = 365, Top = y, Width = 190, Text = string.IsNullOrEmpty(daten.Steuernummer) ? (st.Steuernummer ?? "") : daten.Steuernummer };
+                    if (!string.IsNullOrEmpty(daten.BezugNr)) lab("zu Angebot " + daten.BezugNr, 575, y + 4);
+                    d.Controls.Add(dLeist); d.Controls.Add(tSteuer);
+                    y += 34;
+                }
 
                 var g = new DataGridView
                 {
@@ -422,13 +437,17 @@ namespace DruckManager
                     g.EndEdit(); rechnen();
                     try
                     {
-                        string ordner = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "3D-Druck-Manager Angebote");
+                        if (re && (tAbs.Lines.Count(x => x.Trim().Length > 0) < 3 || tSteuer.Text.Trim().Length == 0 || tKunde.Lines.Count(x => x.Trim().Length > 0) < 2)
+                            && MessageBox.Show(d, "Einer Rechnung fehlen vermutlich Pflichtangaben:\n\n• Absender: vollständiger Name und Anschrift (mind. 3 Zeilen)\n• deine Steuernummer (oder USt-IdNr.)\n• Kunde: Name und Anschrift\n\nTrotzdem erstellen?", "Rechnung", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+                        string ordner = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), re ? "3D-Druck-Manager Rechnungen" : "3D-Druck-Manager Angebote");
                         Directory.CreateDirectory(ordner);
                         string kunde = (tKunde.Lines.FirstOrDefault(x => x.Trim().Length > 0) ?? "").Trim();
-                        string name = "Angebot " + tNr.Text.Trim() + (kunde.Length > 0 ? " " + kunde : "");
+                        string name = art + " " + tNr.Text.Trim() + (kunde.Length > 0 ? " " + kunde : "");
                         foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
                         string pfad = Path.Combine(ordner, name.Trim() + ".pdf");
                         if (istNeu) daten.Datum = DateTime.Now;
+                        if (re) { daten.Leistungsdatum = dLeist.Value.Date; daten.Steuernummer = tSteuer.Text.Trim(); st.Steuernummer = daten.Steuernummer; }
+                        druck = daten; druckNr = tNr.Text.Trim(); druckTage = (int)nTage.Value;
                         zahlArt = cZahl.SelectedIndex > 0 ? (string)cZahl.SelectedItem : ""; zahlDaten = tZahl.Text.Trim();
                         string liefNeu = cUeb.SelectedIndex == 1 ? "abholung" : cUeb.SelectedIndex == 2 ? "versand" : cUeb.SelectedIndex == 3 ? "liefern" : "";
                         Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked, daten.Datum, liefNeu, cMwst.Checked ? (double)nSatz.Value : -1);
@@ -445,8 +464,10 @@ namespace DruckManager
                         if (string.IsNullOrEmpty(daten.Status)) daten.Status = "offen";
                         AngebotSpeicher.Speichern(daten);
                         st.AngebotTechnik = cTech.Checked;
-                        st.AngebotAbsender = tAbs.Text; st.AngebotFuss = tFuss.Text; st.AngebotKleinunternehmer = cKlein.Checked;
-                        if (istNeu) st.AngebotNummer = nr;
+                        if (re) st.RechnungFuss = tFuss.Text; else st.AngebotFuss = tFuss.Text;
+                        st.AngebotKleinunternehmer = cKlein.Checked;
+                        if (istNeu) { if (re) st.RechnungNummer = nr; else st.AngebotNummer = nr; }
+                        if (!re) { st.AngebotAbsender = tAbs.Text; } else st.RechnungAbsender = tAbs.Text;
                         bib.SpeichereEinst();
                         erstellt = true;
                         if (modus == 1) AngebotSenden.Email(d, daten);
@@ -455,7 +476,7 @@ namespace DruckManager
                         d.DialogResult = DialogResult.OK;
                     }
                     catch (IOException ex) { MessageBox.Show(d, "Die PDF ist vermutlich noch geöffnet – bitte schließen und erneut speichern.\n\n" + ex.Message, "Angebot"); }
-                    catch (Exception ex) { MessageBox.Show(d, "Angebot konnte nicht erstellt werden: " + ex.Message, "Angebot"); }
+                    catch (Exception ex) { MessageBox.Show(d, art + " konnte nicht erstellt werden: " + ex.Message, art); }
                 };
                 ok.Click += (s, a) => speichern(0);
                 bMail.Click += (s, a) => speichern(1);
@@ -477,6 +498,9 @@ namespace DruckManager
             { pdf.Text(R, ya, z.Trim(), ya == 50 ? 11 : 9, ya == 50, ya == 50 ? text : leise, 1); ya += 14; }
             // E-Mail immer im Briefkopf
             if ((absender ?? "").IndexOf(EMAIL, StringComparison.OrdinalIgnoreCase) < 0) { pdf.Text(R, ya, "E-Mail: " + EMAIL, 9, false, akzent, 1); ya += 14; }
+            bool re = druck != null && druck.IstRechnung;
+            if (re && !string.IsNullOrEmpty(druck.Steuernummer) && (absender ?? "").IndexOf(druck.Steuernummer, StringComparison.OrdinalIgnoreCase) < 0)
+            { pdf.Text(R, ya, "Steuernummer: " + druck.Steuernummer, 9, false, leise, 1); ya += 14; }
             pdf.Linie(L, 150, R, 150, rand, 1);
             // Empfaenger
             float y = 182;
@@ -486,11 +510,22 @@ namespace DruckManager
             var de = new CultureInfo("de-DE");
             float yr = 182;
             Action<string, string> zeile = (a, b) => { pdf.Text(R - 130, yr, a, 9, false, leise); pdf.Text(R, yr, b, 9, true, text, 1); yr += 15; };
-            zeile("Angebots-Nr.", nr);
-            zeile("Datum", datum.ToString("dd.MM.yyyy"));
-            zeile("Gültig bis", datum.AddDays(tage).ToString("dd.MM.yyyy"));
+            if (re)
+            {
+                zeile("Rechnungs-Nr.", nr);
+                zeile("Rechnungsdatum", datum.ToString("dd.MM.yyyy"));
+                zeile("Leistungsdatum", druck.Leistungsdatum.ToString("dd.MM.yyyy"));
+                zeile("Zahlbar bis", datum.AddDays(tage).ToString("dd.MM.yyyy"));
+                if (!string.IsNullOrEmpty(druck.BezugNr)) zeile("Zu Angebot", druck.BezugNr);
+            }
+            else
+            {
+                zeile("Angebots-Nr.", nr);
+                zeile("Datum", datum.ToString("dd.MM.yyyy"));
+                zeile("Gültig bis", datum.AddDays(tage).ToString("dd.MM.yyyy"));
+            }
             y = Math.Max(y, yr) + 30;
-            pdf.Text(L, y, "Angebot", 22, true, text); y += 30;
+            pdf.Text(L, y, re ? "Rechnung" : "Angebot", 22, true, text); y += 30;
             // Tabelle
             float cPos = L, cBild = L + 28, cText = L + 78, cMenge = R - 170, cPreis = R - 85, cGes = R;
             Action kopfzeile = () =>
@@ -546,7 +581,9 @@ namespace DruckManager
             else if (lieferung == "liefern") { pdf.Text(L, y, "Übergabe: Persönliche Auslieferung nach Terminabsprache – im Gesamtpreis enthalten.", 10, true, text); y += 18; }
             if (!string.IsNullOrEmpty(zahlArt))
             {
-                pdf.Text(L, y, "Zahlung: " + zahlArt + (zahlArt.StartsWith("Vorkasse") ? " – die Fertigung beginnt nach Zahlungseingang." : "."), 10, true, text); y += 16;
+                string zt = re ? (zahlArt.StartsWith("Bar") ? "Zahlung: " + zahlArt + "." : "Zahlung: " + zahlArt.Replace("Vorkasse per ", "") + " – bitte bis " + datum.AddDays(tage).ToString("dd.MM.yyyy") + " unter Angabe der Rechnungsnummer " + nr + ".")
+                    : "Zahlung: " + zahlArt + (zahlArt.StartsWith("Vorkasse") ? " – die Fertigung beginnt nach Zahlungseingang." : ".");
+                pdf.Text(L, y, zt, 10, true, text); y += 16;
                 if (!string.IsNullOrEmpty(zahlDaten)) { pdf.Text(L, y, zahlDaten, 9.5f, false, leise); y += 16; }
                 y += 2;
             }
@@ -582,6 +619,14 @@ namespace DruckManager
         public bool Technik { get; set; }
         public string Status { get; set; }   // offen, angenommen, abgelehnt
         public string Lieferung { get; set; } // "", abholung, versand, liefern
+        public string Art { get; set; }        // null/"Angebot" oder "Rechnung"
+        public string BezugNr { get; set; }    // Rechnung: zugehoeriges Angebot; Angebot: erstellte Rechnung
+        public DateTime Leistungsdatum { get; set; }
+        public string Steuernummer { get; set; }
+        public DateTime BezahltAm { get; set; }
+        public bool IstRechnung { get { return Art == "Rechnung"; } }
+        public DateTime Faellig { get { return Datum.Date.AddDays(Math.Max(1, Tage)); } }
+        public bool Ueberfaellig { get { return IstRechnung && Status == "offen" && DateTime.Today > Faellig; } }
         public bool MwSt { get; set; }
         public string Zahlung { get; set; }
         public string ZahlDaten { get; set; }
@@ -592,28 +637,40 @@ namespace DruckManager
         public double Summe { get { double n = Netto; return MwSt ? n + Math.Round(n * MwStSatz / 100.0, 2) : n; } }
         public string KundeKurz { get { return ((Kunde ?? "").Replace("\r", "").Split('\n').FirstOrDefault(x => x.Trim().Length > 0) ?? "").Trim(); } }
 
+        public AngebotDaten AlsRechnung(Einstellungen st)
+        {
+            var r = Kopie();
+            r.Art = "Rechnung"; r.BezugNr = Nr; r.Tage = 14; r.Leistungsdatum = DateTime.Today; r.Steuernummer = st.Steuernummer;
+            if (!string.IsNullOrWhiteSpace(st.RechnungAbsender)) r.Absender = st.RechnungAbsender;
+            r.Fuss = string.IsNullOrWhiteSpace(st.RechnungFuss) ? "Vielen Dank für Ihren Auftrag!" : st.RechnungFuss;
+            if (string.IsNullOrEmpty(r.Zahlung) || r.Zahlung == "Keine Angabe") r.Zahlung = "Vorkasse per Überweisung oder PayPal";
+            return r;
+        }
+
         public AngebotDaten Kopie()
         {
-            return new AngebotDaten { Zahlung = Zahlung, ZahlDaten = ZahlDaten, Lieferung = Lieferung, MwSt = MwSt, MwStSatz = MwStSatz, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
+            return new AngebotDaten { Art = Art, Zahlung = Zahlung, ZahlDaten = ZahlDaten, Lieferung = Lieferung, MwSt = MwSt, MwStSatz = MwStSatz, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
                 Posten = (Posten ?? new List<AngebotPosten>()).Select(x => new AngebotPosten { Datei = x.Datei, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand }).ToList() };
         }
     }
 
     public static class AngebotSpeicher
     {
-        static string Datei { get { return Path.Combine(Bibliothek.DatenOrdner, "angebote.json"); } }
+        static string DateiFuer(string art) { return Path.Combine(Bibliothek.DatenOrdner, art == "Rechnung" ? "rechnungen.json" : "angebote.json"); }
         static System.Web.Script.Serialization.JavaScriptSerializer Js() { return new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue }; }
         public static event Action Geaendert;
 
-        public static List<AngebotDaten> Alle()
+        public static List<AngebotDaten> Alle(string art = "Angebot")
         {
+            string Datei = DateiFuer(art);
             try { if (File.Exists(Datei)) return Js().Deserialize<List<AngebotDaten>>(File.ReadAllText(Datei, Encoding.UTF8)) ?? new List<AngebotDaten>(); }
             catch (Exception) { }
             return new List<AngebotDaten>();
         }
 
-        static void Schreiben(List<AngebotDaten> l)
+        static void Schreiben(List<AngebotDaten> l, string art)
         {
+            string Datei = DateiFuer(art);
             string tmp = Datei + ".tmp";
             File.WriteAllText(tmp, Js().Serialize(l), Encoding.UTF8);
             if (File.Exists(Datei)) File.Replace(tmp, Datei, null); else File.Move(tmp, Datei);
@@ -623,15 +680,16 @@ namespace DruckManager
         // ersetzt das Angebot mit derselben Nummer (bzw. haengt es an)
         public static void Speichern(AngebotDaten a)
         {
-            var l = Alle();
+            string art = a.IstRechnung ? "Rechnung" : "Angebot";
+            var l = Alle(art);
             int i = l.FindIndex(x => string.Equals(x.Nr, a.Nr, StringComparison.OrdinalIgnoreCase));
             if (i >= 0) l[i] = a; else l.Add(a);
-            Schreiben(l);
+            Schreiben(l, art);
         }
 
         public static void Loeschen(string nr)
         {
-            var l = Alle(); l.RemoveAll(x => string.Equals(x.Nr, nr, StringComparison.OrdinalIgnoreCase)); Schreiben(l);
+            var l = Alle(); l.RemoveAll(x => string.Equals(x.Nr, nr, StringComparison.OrdinalIgnoreCase)); Schreiben(l, "Angebot");
         }
     }
 
@@ -651,6 +709,10 @@ namespace DruckManager
 
         public static string Nachricht(AngebotDaten a)
         {
+            if (a.IstRechnung)
+                return Anrede(a) + "\n\nvielen Dank für Ihren Auftrag! Anbei erhalten Sie meine Rechnung " + a.Nr + " über " + Fmt.Eur(a.Summe) + ".\n"
+                    + "Bitte zahlen Sie bis zum " + a.Faellig.ToString("dd.MM.yyyy") + (string.IsNullOrEmpty(a.ZahlDaten) ? "" : " (" + a.ZahlDaten + ")") + ".\n\n"
+                    + "Viele Grüße\n" + Absender(a) + "\n" + Angebot.EMAIL;
             return Anrede(a) + "\n\nanbei erhalten Sie mein Angebot " + a.Nr + " über " + Fmt.Eur(a.Summe) + ". Es ist " + Math.Max(1, a.Tage) + " Tage gültig.\n\n"
                 + "Bei Fragen melden Sie sich gern.\n\nViele Grüße\n" + Absender(a) + "\n" + Angebot.EMAIL;
         }
@@ -701,7 +763,7 @@ namespace DruckManager
         static bool PdfDa(IWin32Window owner, AngebotDaten a)
         {
             if (!string.IsNullOrEmpty(a.Pdf) && File.Exists(a.Pdf)) return true;
-            MessageBox.Show(owner, "Die PDF zu diesem Angebot gibt es nicht mehr – bitte zuerst mit „Bearbeiten“ neu speichern.", "Angebot senden");
+            MessageBox.Show(owner, "Die PDF dazu gibt es nicht mehr – bitte zuerst mit „Bearbeiten“ neu speichern.", "Angebot senden");
             return false;
         }
 
@@ -740,7 +802,7 @@ namespace DruckManager
             string mail = MailAusKunde(a);
             mail = Eingabe(owner, "Per E-Mail senden", "E-Mail-Adresse des Kunden:", mail);
             if (mail == null) return;
-            string betreff = "Angebot " + a.Nr + " – " + Absender(a);
+            string betreff = (a.IstRechnung ? "Rechnung " : "Angebot ") + a.Nr + " – " + Absender(a);
             string text = Nachricht(a);
             int r = Mapi.Senden(owner, mail, betreff, text, a.Pdf);
             if (r == 0 || r == 1) return; // gesendet bzw. vom Nutzer abgebrochen

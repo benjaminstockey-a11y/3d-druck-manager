@@ -453,6 +453,7 @@ namespace DruckManager
             });
             Knopf("✉  E-Mail", false, (s, a) => { var x = Auswahl(); if (x != null) AngebotSenden.Email(FindForm(), x); });
             Knopf("💬  WhatsApp", false, (s, a) => { var x = Auswahl(); if (x != null) AngebotSenden.WhatsApp(FindForm(), x); });
+            Knopf("🧾  Rechnung", false, (s, a) => RechnungAusAngebot());
             Knopf("✓  Angenommen", false, (s, a) => StatusSetzen("angenommen"));
             Knopf("✗  Abgelehnt", false, (s, a) => StatusSetzen("abgelehnt"));
             Knopf("⧉  Als Vorlage kopieren", false, (s, a) =>
@@ -481,6 +482,20 @@ namespace DruckManager
             var x = Auswahl(); if (x == null) return;
             x.Status = x.Status == st ? "offen" : st;
             AngebotSpeicher.Speichern(x); Aktualisieren();
+            if (x.Status == "angenommen" && string.IsNullOrEmpty(x.BezugNr)
+                && MessageBox.Show(this, "Angebot " + x.Nr + " ist angenommen. Jetzt die Rechnung dazu erstellen?", "Rechnung", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                RechnungAusAngebot();
+        }
+
+        void RechnungAusAngebot()
+        {
+            var x = Auswahl(); if (x == null) return;
+            if (!string.IsNullOrEmpty(x.BezugNr) && AngebotSpeicher.Alle("Rechnung").Any(r => r.Nr == x.BezugNr)
+                && MessageBox.Show(this, "Zu diesem Angebot gibt es schon die Rechnung " + x.BezugNr + ". Trotzdem eine weitere erstellen?", "Rechnung", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            var r = x.AlsRechnung(bib.Einst);
+            if (!Angebot.Bearbeiten(FindForm(), bib, lager, r, true)) return;
+            x.BezugNr = r.Nr; x.Status = "angenommen";
+            AngebotSpeicher.Speichern(x); Aktualisieren();
         }
 
         public override void Aktualisieren()
@@ -491,7 +506,7 @@ namespace DruckManager
             foreach (var x in alle)
             {
                 string pos = string.Join(", ", (x.Posten ?? new List<AngebotPosten>()).Select(p => (p.Menge > 1 ? p.Menge + "× " : "") + p.Text));
-                string st = x.Status == "angenommen" ? "●+angenommen" : x.Status == "abgelehnt" ? "●!abgelehnt" : "●~offen";
+                string st = !string.IsNullOrEmpty(x.BezugNr) ? "●+Rechnung " + x.BezugNr : x.Status == "angenommen" ? "●+angenommen" : x.Status == "abgelehnt" ? "●!abgelehnt" : "●~offen";
                 int i = t.Rows.Add(x.Nr, x.Datum.ToString("dd.MM.yy"), x.KundeKurz, pos, x.Lieferung == "abholung" ? "Abholung" : x.Lieferung == "versand" ? "Versand" : x.Lieferung == "liefern" ? "Lieferung" : "–", Fmt.Eur(x.Summe), st);
                 t.Rows[i].Tag = x;
                 if (x.Nr == merk) t.CurrentCell = t.Rows[i].Cells[0];
@@ -503,6 +518,97 @@ namespace DruckManager
                 new Kennzahl("Offen", offen.Count.ToString(), offen.Count > 0 ? Fmt.Eur(offen.Sum(x => x.Summe)) : null, Design.Akzent),
                 new Kennzahl("Angenommen", an.Count.ToString(), an.Count > 0 ? Fmt.Eur(an.Sum(x => x.Summe)) : null, Design.Gruen),
                 new Kennzahl("Annahmequote", alle.Count(x => x.Status != "offen" && !string.IsNullOrEmpty(x.Status)) > 0 ? (100.0 * an.Count / alle.Count(x => x.Status == "angenommen" || x.Status == "abgelehnt")).ToString("0") + " %" : "–", null, Design.Akzent));
+        }
+    }
+
+    // ------------------------------------------------------------------ Rechnungen
+    public class RechnungenAnsicht : SeitenAnsicht
+    {
+        readonly Lager lager; readonly Bibliothek bib;
+        readonly DataGridView t;
+
+        public RechnungenAnsicht(Lager l, Bibliothek b) : base("Rechnungen")
+        {
+            lager = l; bib = b;
+            unter.Text = "Rechnungen entstehen aus angenommenen Angeboten (Angebote → „🧾 Rechnung“) oder hier neu. Doppelklick zum Bearbeiten.";
+            t = Tabelle(); t.MultiSelect = false;
+            t.Columns.Add(Spalte("nr", "Nr.", 70, false));
+            t.Columns.Add(Spalte("datum", "Datum", 55, false));
+            t.Columns.Add(Spalte("kunde", "Kunde", 150, false));
+            t.Columns.Add(Spalte("pos", "Positionen", 190, false));
+            t.Columns.Add(Spalte("ang", "Angebot", 60, false));
+            t.Columns.Add(Spalte("summe", "Betrag", 60, true));
+            t.Columns.Add(Spalte("status", "Status", 110, false));
+            t.CellDoubleClick += (s, a) => { if (a.RowIndex >= 0) Bearbeiten(); };
+            inhalt.Controls.Add(Karte(t));
+            Knopf("✎  Bearbeiten", true, (s, a) => Bearbeiten());
+            Knopf("＋  Neue Rechnung", false, (s, a) =>
+            {
+                var st = bib.Einst;
+                var d = new AngebotDaten { Art = "Rechnung", Datum = DateTime.Now, Tage = 14, Status = "offen", Leistungsdatum = DateTime.Today, Steuernummer = st.Steuernummer,
+                    Klein = st.AngebotKleinunternehmer, MwSt = st.AngebotMwSt, MwStSatz = st.AngebotMwStSatz, ZahlDaten = st.AngebotZahlDaten, Zahlung = "Vorkasse per Überweisung oder PayPal",
+                    Absender = !string.IsNullOrWhiteSpace(st.RechnungAbsender) ? st.RechnungAbsender : string.IsNullOrWhiteSpace(st.AngebotAbsender) ? "Ben's 3D Studio" : st.AngebotAbsender,
+                    Fuss = string.IsNullOrWhiteSpace(st.RechnungFuss) ? "Vielen Dank für Ihren Auftrag!" : st.RechnungFuss,
+                    Posten = new List<AngebotPosten> { new AngebotPosten { Text = "Neue Position", Menge = 1, Preis = 0 } } };
+                Angebot.Bearbeiten(FindForm(), bib, lager, d, true); Aktualisieren();
+            });
+            Knopf("📄  PDF", false, (s, a) =>
+            {
+                var x = Auswahl(); if (x == null) return;
+                if (string.IsNullOrEmpty(x.Pdf) || !File.Exists(x.Pdf)) { MessageBox.Show(this, "Die PDF gibt es nicht mehr – mit „Bearbeiten“ und „Speichern“ wird sie neu erstellt.", "Rechnungen"); return; }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(x.Pdf) { UseShellExecute = true }); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "Rechnungen"); }
+            });
+            Knopf("✉  E-Mail", false, (s, a) => { var x = Auswahl(); if (x != null) AngebotSenden.Email(FindForm(), x); });
+            Knopf("💬  WhatsApp", false, (s, a) => { var x = Auswahl(); if (x != null) AngebotSenden.WhatsApp(FindForm(), x); });
+            Knopf("✓  Bezahlt", false, (s, a) =>
+            {
+                var x = Auswahl(); if (x == null) return;
+                if (x.Status == "bezahlt") { x.Status = "offen"; x.BezahltAm = DateTime.MinValue; }
+                else { x.Status = "bezahlt"; x.BezahltAm = DateTime.Today; }
+                AngebotSpeicher.Speichern(x); Aktualisieren();
+            });
+            Knopf("Stornieren", false, (s, a) =>
+            {
+                var x = Auswahl(); if (x == null) return;
+                if (x.Status == "storniert") { x.Status = "offen"; AngebotSpeicher.Speichern(x); Aktualisieren(); return; }
+                if (MessageBox.Show(this, "Rechnung " + x.Nr + " stornieren? Sie bleibt zur Nachvollziehbarkeit in der Liste, zählt aber nicht mehr mit.", "Rechnungen", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                x.Status = "storniert"; AngebotSpeicher.Speichern(x); Aktualisieren();
+            });
+        }
+
+        AngebotDaten Auswahl() { return t.CurrentRow != null ? t.CurrentRow.Tag as AngebotDaten : null; }
+
+        void Bearbeiten()
+        {
+            var x = Auswahl(); if (x == null) return;
+            Angebot.Bearbeiten(FindForm(), bib, lager, x, false); Aktualisieren();
+        }
+
+        public override void Aktualisieren()
+        {
+            string merk = Auswahl() != null ? Auswahl().Nr : null;
+            var alle = AngebotSpeicher.Alle("Rechnung").OrderByDescending(x => x.Datum).ToList();
+            t.Rows.Clear();
+            foreach (var x in alle)
+            {
+                string pos = string.Join(", ", (x.Posten ?? new List<AngebotPosten>()).Select(p => (p.Menge > 1 ? p.Menge + "× " : "") + p.Text));
+                string st = x.Status == "bezahlt" ? "●+bezahlt " + (x.BezahltAm > DateTime.MinValue ? x.BezahltAm.ToString("dd.MM.") : "")
+                    : x.Status == "storniert" ? "●~storniert"
+                    : x.Ueberfaellig ? "●!überfällig seit " + x.Faellig.ToString("dd.MM.")
+                    : "●~offen bis " + x.Faellig.ToString("dd.MM.");
+                int i = t.Rows.Add(x.Nr, x.Datum.ToString("dd.MM.yy"), x.KundeKurz, pos, x.BezugNr ?? "", Fmt.Eur(x.Summe), st);
+                t.Rows[i].Tag = x;
+                if (x.Nr == merk) t.CurrentCell = t.Rows[i].Cells[0];
+            }
+            var gueltig = alle.Where(x => x.Status != "storniert").ToList();
+            var offen = gueltig.Where(x => x.Status == "offen").ToList();
+            var ueber = offen.Where(x => x.Ueberfaellig).ToList();
+            var jahr = gueltig.Where(x => x.Status == "bezahlt" && (x.BezahltAm > DateTime.MinValue ? x.BezahltAm : x.Datum).Year == DateTime.Today.Year).ToList();
+            Kennzahlen(
+                new Kennzahl("Offen", offen.Count.ToString(), offen.Count > 0 ? Fmt.Eur(offen.Sum(x => x.Summe)) : null, Design.Akzent),
+                new Kennzahl("Überfällig", ueber.Count.ToString(), ueber.Count > 0 ? Fmt.Eur(ueber.Sum(x => x.Summe)) : null, ueber.Count > 0 ? Design.Orange : Design.Akzent),
+                new Kennzahl("Bezahlt " + DateTime.Today.Year, Fmt.Eur(jahr.Sum(x => x.Summe)), jahr.Count + " Rechnungen", Design.Gruen),
+                new Kennzahl("Rechnungen", gueltig.Count.ToString(), null, Design.Akzent));
         }
     }
 }
