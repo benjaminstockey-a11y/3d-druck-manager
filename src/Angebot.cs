@@ -297,42 +297,103 @@ namespace DruckManager
                     g.EndEdit();
                     List<Eintrag> alle;
                     lock (bib.Sperre) alle = bib.Eintraege.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-                    using (var w = new Form { Text = "Position hinzufügen", Width = 640, Height = 560, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(10f), BackColor = Design.Flaeche, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false })
+                    using (var w = new Form { Text = "Position hinzufügen", Width = 900, Height = 680, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(10f), BackColor = Design.Flaeche, MinimizeBox = false, ShowInTaskbar = false })
                     {
                         var oben = new Panel { Dock = DockStyle.Top, Height = 66, Padding = new Padding(10, 6, 10, 6) };
-                        var hl = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Design.Leise, Text = "Modell aus der Sammlung suchen (mehrere mit Strg/Umschalt) – oder freie Position:" };
+                        var hl = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Design.Leise, Text = "Modelle anklicken (Haken) – beliebig viele, auch nacheinander mit verschiedenen Suchbegriffen:" };
                         var such = new TextBox { Dock = DockStyle.Top };
                         oben.Controls.Add(such); oben.Controls.Add(hl);
-                        var lb = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, SelectionMode = SelectionMode.MultiExtended };
-                        var treffer = new List<Eintrag>();
+                        var bilder = new ImageList { ImageSize = new Size(96, 96), ColorDepth = ColorDepth.Depth32Bit };
+                        var lv = new ListView { Dock = DockStyle.Fill, View = View.LargeIcon, LargeImageList = bilder, CheckBoxes = true, MultiSelect = false, BorderStyle = BorderStyle.None, HideSelection = false };
+                        var gewaehlt = new List<Eintrag>();            // bleibt beim Weitersuchen erhalten
+                        var bildNr = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                        bool fuellen = false;
+                        Button ok2 = null;
+                        Action zaehlen = () => { if (ok2 != null) ok2.Text = gewaehlt.Count == 0 ? "Modell hinzufügen" : gewaehlt.Count + (gewaehlt.Count == 1 ? " Modell hinzufügen" : " Modelle hinzufügen"); };
+                        Func<Eintrag, int> bildVon = x =>
+                        {
+                            int nrB;
+                            if (bildNr.TryGetValue(x.Datei, out nrB)) return nrB;
+                            nrB = -1;
+                            try
+                            {
+                                string bp = bib.Bild(x);
+                                if (File.Exists(bp))
+                                    using (var fs = new FileStream(bp, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                                    using (var org = Image.FromStream(fs))
+                                    {
+                                        var bm = new Bitmap(96, 96);
+                                        using (var gr = Graphics.FromImage(bm))
+                                        {
+                                            gr.Clear(Color.White); gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                                            double f = Math.Min(96.0 / org.Width, 96.0 / org.Height);
+                                            int bw = (int)(org.Width * f), bh = (int)(org.Height * f);
+                                            gr.DrawImage(org, (96 - bw) / 2, (96 - bh) / 2, bw, bh);
+                                        }
+                                        bilder.Images.Add(bm); nrB = bilder.Images.Count - 1;
+                                    }
+                            }
+                            catch (Exception) { }
+                            bildNr[x.Datei] = nrB; return nrB;
+                        };
                         Action filtern = () =>
                         {
                             string q = such.Text.Trim();
                             var worte = q.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                            treffer = alle.Where(x => worte.All(wt => (x.Name ?? "").IndexOf(wt, StringComparison.CurrentCultureIgnoreCase) >= 0 || (x.Datei ?? "").IndexOf(wt, StringComparison.CurrentCultureIgnoreCase) >= 0)).Take(500).ToList();
-                            lb.BeginUpdate(); lb.Items.Clear();
-                            foreach (var x in treffer) lb.Items.Add(Path.GetFileNameWithoutExtension(x.Name) + (x.Quelle > 0 ? "   ·   " + Fmt.Eur(Preis.Fuer(x, st).Verkauf) : "   ·   noch kein Preis"));
-                            lb.EndUpdate();
+                            var treffer = alle.Where(x => worte.All(wt => (x.Name ?? "").IndexOf(wt, StringComparison.CurrentCultureIgnoreCase) >= 0 || (x.Datei ?? "").IndexOf(wt, StringComparison.CurrentCultureIgnoreCase) >= 0)).Take(150).ToList();
+                            // bereits angehakte immer oben zeigen
+                            treffer = gewaehlt.Concat(treffer.Where(x => !gewaehlt.Contains(x))).ToList();
+                            fuellen = true;
+                            lv.BeginUpdate(); lv.Items.Clear();
+                            foreach (var x in treffer)
+                            {
+                                string pr = x.Quelle > 0 ? Fmt.Eur(Preis.Fuer(x, st).Verkauf) : "kein Preis";
+                                var it = new ListViewItem(Path.GetFileNameWithoutExtension(x.Name) + "\n" + pr, bildVon(x)) { Tag = x, Checked = gewaehlt.Contains(x) };
+                                lv.Items.Add(it);
+                            }
+                            lv.EndUpdate();
+                            fuellen = false;
                         };
-                        such.TextChanged += (s2, a2) => filtern();
+                        lv.ItemChecked += (s2, a2) =>
+                        {
+                            if (fuellen) return;
+                            var x = (Eintrag)a2.Item.Tag;
+                            if (a2.Item.Checked) { if (!gewaehlt.Contains(x)) gewaehlt.Add(x); } else gewaehlt.Remove(x);
+                            zaehlen();
+                        };
+                        // Klick aufs Bild schaltet den Haken um
+                        lv.MouseClick += (s2, a2) =>
+                        {
+                            var hit = lv.HitTest(a2.Location);
+                            if (hit.Item != null && hit.Location != ListViewHitTestLocations.StateImage) hit.Item.Checked = !hit.Item.Checked;
+                        };
+                        var tim = new System.Windows.Forms.Timer { Interval = 250 };
+                        tim.Tick += (s2, a2) => { tim.Stop(); filtern(); };
+                        such.TextChanged += (s2, a2) => { tim.Stop(); tim.Start(); };
                         var un = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 50, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
                         var ab2 = new Button { Text = "Abbrechen", AutoSize = true, Height = 32, DialogResult = DialogResult.Cancel };
-                        var ok2 = new Button { Text = "Modell hinzufügen", AutoSize = true, Height = 32 };
+                        ok2 = new Button { Text = "Modell hinzufügen", AutoSize = true, Height = 32 };
                         var fr2 = new Button { Text = "Freie Position", AutoSize = true, Height = 32 };
                         Design.Knopf(ok2, true); Design.Knopf(ab2, false); Design.Knopf(fr2, false);
                         un.Controls.Add(ab2); un.Controls.Add(ok2); un.Controls.Add(fr2);
-                        w.Controls.Add(lb); w.Controls.Add(un); w.Controls.Add(oben);
+                        w.Controls.Add(lv); w.Controls.Add(un); w.Controls.Add(oben);
                         w.CancelButton = ab2;
                         int ergebnis = 0; // 1 = Modelle, 2 = frei
-                        ok2.Click += (s2, a2) => { if (lb.SelectedIndices.Count == 0) return; ergebnis = 1; w.DialogResult = DialogResult.OK; };
+                        ok2.Click += (s2, a2) =>
+                        {
+                            if (gewaehlt.Count == 0 && lv.SelectedItems.Count > 0) gewaehlt.Add((Eintrag)lv.SelectedItems[0].Tag);
+                            if (gewaehlt.Count == 0 && lv.Items.Count == 1) gewaehlt.Add((Eintrag)lv.Items[0].Tag);
+                            if (gewaehlt.Count == 0) { MessageBox.Show(w, "Bitte erst ein oder mehrere Modelle anklicken (Haken setzen).", "Position hinzufügen"); return; }
+                            ergebnis = 1; w.DialogResult = DialogResult.OK;
+                        };
                         fr2.Click += (s2, a2) => { ergebnis = 2; w.DialogResult = DialogResult.OK; };
-                        lb.DoubleClick += (s2, a2) => { if (lb.SelectedIndices.Count > 0) { ergebnis = 1; w.DialogResult = DialogResult.OK; } };
+                        lv.ItemActivate += (s2, a2) => { if (lv.SelectedItems.Count > 0) { var x = (Eintrag)lv.SelectedItems[0].Tag; if (!gewaehlt.Contains(x)) gewaehlt.Add(x); ergebnis = 1; w.DialogResult = DialogResult.OK; } };
                         such.KeyDown += (s2, a2) =>
                         {
-                            if (a2.KeyCode == Keys.Down && lb.Items.Count > 0) { lb.Focus(); lb.ClearSelected(); lb.SelectedIndex = 0; a2.Handled = true; }
-                            if (a2.KeyCode == Keys.Enter && lb.Items.Count > 0) { if (lb.SelectedIndices.Count == 0) lb.SelectedIndex = 0; ergebnis = 1; w.DialogResult = DialogResult.OK; a2.SuppressKeyPress = true; }
+                            if (a2.KeyCode == Keys.Down && lv.Items.Count > 0) { lv.Focus(); lv.Items[0].Selected = true; lv.Items[0].Focused = true; a2.Handled = true; }
                         };
                         w.Shown += (s2, a2) => such.Focus();
+                        w.FormClosed += (s2, a2) => { tim.Dispose(); bilder.Dispose(); };
                         filtern();
                         if (w.ShowDialog(d) != DialogResult.OK) return;
                         if (ergebnis == 2)
@@ -342,10 +403,11 @@ namespace DruckManager
                         }
                         else
                         {
-                            // vor einer evtl. Versand-/Lieferzeile einfuegen? Einfach anhaengen, Reihenfolge ist in der Tabelle sichtbar
-                            foreach (int i in lb.SelectedIndices)
+                            foreach (var x in gewaehlt)
                             {
-                                var x = treffer[i];
+                                // schon im Angebot? dann Menge erhoehen statt doppelte Zeile
+                                int vorh = posten.FindIndex(pp => pp.E != null && pp.E.Datei == x.Datei);
+                                if (vorh >= 0) { posten[vorh].Menge++; g.Rows[vorh].Cells[1].Value = posten[vorh].Menge; continue; }
                                 neu(new Posten { E = x, Text = Path.GetFileNameWithoutExtension(x.Name), Menge = 1, Preis = x.Quelle > 0 ? Preis.Fuer(x, st).Verkauf : 0 });
                             }
                         }
