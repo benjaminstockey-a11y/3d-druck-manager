@@ -213,6 +213,7 @@ namespace DruckManager
                 psi.RedirectStandardOutput = true;
                 psi.RedirectStandardError = true;
                 var log = new StringBuilder();
+                int exitCode = 0;
                 using (var p = new Process { StartInfo = psi })
                 {
                     p.OutputDataReceived += (s, a) => { if (a.Data != null) lock (log) log.AppendLine(a.Data); };
@@ -226,6 +227,7 @@ namespace DruckManager
                         return "Fehler: Slicen dauerte länger als 20 Minuten";
                     }
                     p.WaitForExit();
+                    try { exitCode = p.ExitCode; } catch (Exception) { }
                 }
 
                 var gcodes = Directory.GetFiles(aus, "*.gcode", SearchOption.AllDirectories);
@@ -238,6 +240,16 @@ namespace DruckManager
                 }
                 if (gcodes.Length == 0)
                 {
+                    // Protokoll fuer die Fehlersuche: letzte Zeilen der Slicer-Ausgabe
+                    try
+                    {
+                        string lp = Path.Combine(DatenOrdner, "slicer-fehler-log.txt");
+                        var fi = new FileInfo(lp); if (fi.Exists && fi.Length > 400000) fi.Delete();
+                        string[] zl; lock (log) zl = log.ToString().Split('\n');
+                        File.AppendAllText(lp, "=== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + e.Datei + "  (" + (profil == null ? "eigene Einstellungen" : profil.Name + (mitDateiEinstellungen ? " + Datei-Einstellungen" : " nur Modelle")) + ", Exit " + exitCode + ")\r\n" +
+                            string.Join("\n", zl.Skip(Math.Max(0, zl.Length - 40))) + "\r\n", Encoding.UTF8);
+                    }
+                    catch (Exception) { }
                     if (hinweis.Contains("größer als das Druckbett")) return "Fehler: größer als das Druckbett";
                     string grund = "";
                     lock (log)
