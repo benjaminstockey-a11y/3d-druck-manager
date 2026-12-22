@@ -27,7 +27,7 @@ namespace DruckManager
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
         Panel details; PictureBox grossBild; Label lName, lProjekt, lWerte, lKosten, lKostenW, lVerkauf, lVerkaufTitel, lGrund, lQuelle;
-        ComboBox cbProfil; CheckBox chkStuetzen; NumericUpDown nStueck; Label lReicht, lStueck, lProjektPreis, lSelbst, lSelbstW, lAuf, lAufW, lGesamt; bool stueckSetzen; Button bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben;
+        ComboBox cbProfil; CheckBox chkStuetzen; NumericUpDown nStueck, nPlatte; Label lReicht, lStueck, lProjektPreis, lSelbst, lSelbstW, lAuf, lAufW, lGesamt; bool stueckSetzen; Button bOeffnen, bProfil, bProjekt, bOrdner, bVerschieben;
         NotifyIcon tray;
 
         List<Eintrag> sichtbar = new List<Eintrag>();
@@ -438,7 +438,19 @@ namespace DruckManager
             details.Controls.Add(grossBild);
             lName = Lab(202, 11.5f, FontStyle.Bold, Color.Black, 42);
             lProjekt = Lab(244, 9f, FontStyle.Regular, Color.DimGray, 20);
-            lWerte = Lab(266, 9.5f, FontStyle.Regular, Color.Black, 56);
+            lWerte = Lab(266, 9.5f, FontStyle.Regular, Color.Black, 56); lWerte.Width = 214;
+            var lPlatte = Lab(266, 8.5f, FontStyle.Regular, Color.DimGray, 18); lPlatte.Left = 230; lPlatte.Width = 124; lPlatte.Text = "Teile auf der Platte"; lPlatte.TextAlign = ContentAlignment.TopRight;
+            nPlatte = new NumericUpDown { Left = 294, Top = 286, Width = 60, Minimum = 1, Maximum = 500, Value = 1, TextAlign = HorizontalAlignment.Right };
+            new ToolTip().SetToolTip(nPlatte, "Wie viele gleiche Teile liegen beim Druck dieser Datei auf der Platte?\nGewicht, Druckzeit und Arbeit werden darauf verteilt – Preise gelten dann je Stück.");
+            nPlatte.ValueChanged += (s, a) =>
+            {
+                if (stueckSetzen || aktuell == null || aktuell.Platte == (int)nPlatte.Value) return;
+                aktuell.ProPlatte = (int)nPlatte.Value;
+                bib.Speichern(); liste.Invalidate();
+                ZeigeDetails(aktuell, true);
+            };
+            nPlatte.TextChanged += (s, a) => { int v; if (int.TryParse(nPlatte.Text, out v) && v >= 1 && v <= 500 && v != nPlatte.Value) nPlatte.Value = v; };
+            details.Controls.Add(nPlatte);
             lQuelle = Lab(322, 8.5f, FontStyle.Italic, Orange, 30);
             lKosten = Lab(354, 9.5f, FontStyle.Regular, Color.Black, 72); lKosten.Width = 230;
             lKostenW = Lab(354, 9.5f, FontStyle.Regular, Color.Black, 72); lKostenW.Left = 244; lKostenW.Width = 110; lKostenW.TextAlign = ContentAlignment.TopRight;
@@ -449,7 +461,7 @@ namespace DruckManager
             lAufW = Lab(451, 9.5f, FontStyle.Regular, Color.DimGray, 36); lAufW.Left = 244; lAufW.Width = 110; lAufW.TextAlign = ContentAlignment.TopRight;
             lVerkaufTitel = Lab(490, 9f, FontStyle.Regular, Gruen, 18); lVerkaufTitel.Width = 250;
             lVerkauf = Lab(508, 21f, FontStyle.Bold, Gruen, 40); lVerkauf.Width = 250;
-            lStueck = Lab(490, 8.5f, FontStyle.Regular, Color.DimGray, 18); lStueck.Left = 270; lStueck.Width = 84; lStueck.Text = "Stück/Druck"; lStueck.TextAlign = ContentAlignment.TopRight;
+            lStueck = Lab(490, 8.5f, FontStyle.Regular, Color.DimGray, 18); lStueck.Left = 270; lStueck.Width = 84; lStueck.Text = "Stück"; lStueck.TextAlign = ContentAlignment.TopRight;
             nStueck = new NumericUpDown { Left = 294, Top = 512, Width = 60, Minimum = 1, Maximum = 200, Value = 1, TextAlign = HorizontalAlignment.Right };
             nStueck.ValueChanged += (s, a) => { if (!stueckSetzen && aktuell != null) ZeigeDetails(aktuell, true); };
             nStueck.TextChanged += (s, a) => { int v; if (int.TryParse(nStueck.Text, out v) && v >= 1 && v <= 200 && v != nStueck.Value) nStueck.Value = v; };
@@ -572,7 +584,7 @@ namespace DruckManager
         }
 
         // Druck fertig: Filamentverbrauch (Gewicht x Stueck) von einer Sorte abziehen
-        void Gedruckt() { if (aktuell != null) GedrucktDialog(aktuell, (int)nStueck.Value); }
+        void Gedruckt() { if (aktuell != null) GedrucktDialog(aktuell, Preis.Drucke(aktuell, (int)nStueck.Value)); }
 
         void AngebotErstellen()
         {
@@ -748,7 +760,7 @@ namespace DruckManager
             var l = Auswahl().ToList();
             if (l.Count == 0 && aktuell != null) l.Add(aktuell);
             if (l.Count == 0) return;
-            warteAnsicht.Hinzufuegen(l, l.Count == 1 ? (int)nStueck.Value : 1);
+            warteAnsicht.Hinzufuegen(l, l.Count == 1 ? Preis.Drucke(l[0], (int)nStueck.Value) : 1);
             statusLabel.Text = (l.Count == 1 ? l[0].Name : l.Count + " Dateien") + " zur Druck-Warteschlange hinzugefügt (" + lager.Warteschlange.Count + " vorgemerkt)";
         }
 
@@ -787,10 +799,10 @@ namespace DruckManager
                     lager.LetzteSorte = sorte.Name;
                     lager.Filamente.ResetItem(cb.SelectedIndex - 1);
                 }
-                var p = Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst);
+                var p = Preis.Fuer(e, bib.Einst); int nP = e.Platte;
                 var vorherFaellig = WartungAnsicht.Faellig(lager).Count;
                 lager.Drucke.Add(new Druck { Zeit = DateTime.Now, Datei = e.Datei, Name = e.Name, Stueck = stk, Gramm = gramm, Sekunden = e.Sekunden * stk,
-                    Sorte = sorte != null ? sorte.Name : "", Drucker = drucker, Kosten = p.Selbstkosten * stk, Verkauf = p.Verkauf * stk });
+                    Sorte = sorte != null ? sorte.Name : "", Drucker = drucker, Kosten = p.Selbstkosten * nP * stk, Verkauf = p.Verkauf * nP * stk });
                 lager.LetzterDrucker = drucker;
                 lager.Speichern();
                 lager.HistorieMelden();
@@ -858,7 +870,7 @@ namespace DruckManager
             if (e.Quelle > 0)
             {
                 bool schaetz = e.Quelle == 2 || (e.Quelle == 4 && (e.Virtuell ?? "").Contains("nur Modelle"));
-                string preis = (schaetz ? "≈ " : "") + Fmt.Eur(Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Verkauf);
+                string preis = (schaetz ? "≈ " : "") + Fmt.Eur(Preis.Fuer(e, bib.Einst).Verkauf) + (e.Platte > 1 ? " /Stk." : "");
                 var f = Design.Fett(8.5f);
                 int w = TextRenderer.MeasureText(g, preis, f, Size.Empty, TextFormatFlags.NoPadding).Width + 12;
                 Design.Plakette(g, preis, f, karte.X + (karte.Width - w) / 2, karte.Bottom - 26, schaetz ? Design.OrangeHell : Design.GruenHell, schaetz ? Design.Orange : Design.Gruen, false);
@@ -952,7 +964,7 @@ namespace DruckManager
             switch (sortierung.SelectedIndex)
             {
                 case 1: l = l.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToList(); break;
-                case 2: l = l.OrderByDescending(e => e.Quelle > 0 ? Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Verkauf : -1).ToList(); break;
+                case 2: l = l.OrderByDescending(e => e.Quelle > 0 ? Preis.Fuer(e, bib.Einst).Verkauf : -1).ToList(); break;
                 case 3: l = l.OrderByDescending(e => e.Sekunden).ToList(); break;
                 case 4: l = l.OrderByDescending(e => e.Gramm).ToList(); break;
                 default: l = l.OrderByDescending(e => e.Hinzu).ToList(); break;
@@ -1071,6 +1083,7 @@ namespace DruckManager
         {
             if (!nurPreis && !ReferenceEquals(e, aktuell) && nStueck != null && nStueck.Value != 1) { stueckSetzen = true; nStueck.Value = 1; stueckSetzen = false; }
             aktuell = e;
+            if (nPlatte != null) { stueckSetzen = true; nPlatte.Value = e != null ? Math.Min(500, e.Platte) : 1; nPlatte.Enabled = e != null; stueckSetzen = false; }
             gezeigtAnalysiert = e != null && e.Analysiert;
             detailSignatur = e == null ? "" : e.Quelle + "|" + e.Gramm + "|" + e.Sekunden + "|" + e.Virtuell;
             bool da = e != null;
@@ -1097,7 +1110,7 @@ namespace DruckManager
             if (druckbarImProjekt.Count > 1)
             {
                 // alle Teile zusammen: Summe der Einzelpreise (jedes Teil mit seiner Arbeitszeit)
-                double summe = druckbarImProjekt.Sum(x => Preis.Rechne(x.Gramm, x.Sekunden, bib.Einst).Verkauf);
+                double summe = druckbarImProjekt.Sum(x => Preis.Fuer(x, bib.Einst).Verkauf);
                 projektPreis = "\nAlle " + druckbarImProjekt.Count + " Teile zusammen: " + (druckbarImProjekt.Any(x => x.Quelle == 2) ? "≈ " : "") + Fmt.Eur(summe);
             }
             lProjekt.Text = (e.Favorit ? "★ " : "") + "Projekt: " + e.Projekt + (n > 1 ? "  (" + n + " Dateien)" : "") + (string.IsNullOrWhiteSpace(e.Schlagworte) ? "" : "  ·  🏷 " + e.Schlagworte);
@@ -1127,7 +1140,7 @@ namespace DruckManager
                 else if (e.Quelle == 3) { lQuelle.Text = "✓ Von dir geslict (Werte aus deinem Slicer)"; lQuelle.ForeColor = Gruen; }
                 else { lQuelle.Text = kommt ? "Werte vom Ersteller – wird gerade im Hintergrund für deinen Kobra X neu geslict." : "Werte aus der Datei – vom Ersteller geslict, evtl. mit anderem Drucker/Profil." + fehler; lQuelle.ForeColor = Color.DimGray; }
                 int stk = (int)nStueck.Value;
-                var x = Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst, stk);
+                var x = Preis.Fuer(e, bib.Einst); int drucke = Preis.Drucke(e, stk);
                 lKosten.Text = string.Format("Filament (+{0:0} % Fehldrucke)\nStrom\nVerschleiß Drucker\nArbeitszeit ({1:0} min)", bib.Einst.Fehldruck, bib.Einst.ArbeitMin);
                 lKostenW.Text = Fmt.Eur(x.Filament) + "\n" + Fmt.Eur(x.Strom) + "\n" + Fmt.Eur(x.Verschleiss) + "\n" + Fmt.Eur(x.Arbeit);
                 lSelbst.Text = "= Selbstkosten je Stück"; lSelbstW.Text = Fmt.Eur(x.Selbstkosten);
@@ -1138,8 +1151,8 @@ namespace DruckManager
                 lAufW.Text = Fmt.Eur(aufschlag) + "\n" + Fmt.Eur(rest);
                 lVerkaufTitel.Text = "Verkauf je Stück (Gewinn " + Fmt.Eur(x.Gewinn) + ")";
                 lVerkauf.Text = pre + Fmt.Eur(x.Verkauf);
-                lGesamt.Text = stk > 1 ? string.Format("{0} Stück: {1}{2} – Gewinn gesamt {3}", stk, pre, Fmt.Eur(x.Verkauf * stk), Fmt.Eur(x.Gewinn * stk)) : "";
-                ReichtZeigen(e.Gramm * stk);
+                lGesamt.Text = stk > 1 || e.Platte > 1 ? string.Format("{0} Stück: {1}{2} – Gewinn {3}{4}", stk, pre, Fmt.Eur(x.Verkauf * stk), Fmt.Eur(x.Gewinn * stk), e.Platte > 1 ? "  ·  " + drucke + (drucke == 1 ? " Druck" : " Drucke") : "") : "";
+                ReichtZeigen(e.Gramm * drucke);
             }
             bool st; string grund;
             int vi = Profil.Vorschlag(e, out st, out grund);
@@ -1305,7 +1318,7 @@ namespace DruckManager
         void NeueDateiMeldung(Eintrag e, string hinweis)
         {
             letzteMeldung = e;
-            string preis = e.Quelle > 0 ? ((e.Quelle == 2 ? "≈ " : "") + Fmt.Eur(Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Material) + " Kosten · Verkauf " + Fmt.Eur(Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst).Verkauf)) : "";
+            string preis = e.Quelle > 0 ? ((e.Quelle == 2 ? "≈ " : "") + Fmt.Eur(Preis.Fuer(e, bib.Einst).Material) + " Kosten · Verkauf " + Fmt.Eur(Preis.Fuer(e, bib.Einst).Verkauf) + (e.Platte > 1 ? " je Stück" : "")) : "";
             tray.ShowBalloonTip(6000, "Neue 3D-Datei übernommen", e.Name + (hinweis.Length > 0 ? " (" + hinweis + ")" : "") + "\nProjekt: " + e.Projekt + (preis.Length > 0 ? "\n" + preis : ""), ToolTipIcon.Info);
             statusLabel.Text = "Übernommen: " + e.Name;
         }

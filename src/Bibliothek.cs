@@ -28,6 +28,8 @@ namespace DruckManager
         public long Laenge { get; set; }
         public string Virtuell { get; set; }     // Hintergrund-Slicer: leer = noch nicht, sonst Profilname oder "Fehler: …"
         public bool Favorit { get; set; }
+        public int ProPlatte { get; set; }        // wie viele gleiche Teile liegen auf der Druckplatte (0/1 = eins)
+        [ScriptIgnore] public int Platte { get { return Math.Max(1, ProPlatte); } }
         public string Schlagworte { get; set; }  // durch Leerzeichen/Komma getrennt
 
         [ScriptIgnore] public string Name { get { return Path.GetFileName(Datei); } }
@@ -111,12 +113,16 @@ namespace DruckManager
     {
         public double Filament, Strom, Verschleiss, Arbeit, Selbstkosten, Material, Verkauf, Gewinn;
         public static Preis Rechne(double g, double s, Einstellungen p) { return Rechne(g, s, p, 1); }
-        // Arbeitszeit zaehlt fuer jedes Stueck voll (mehr Teile = mehr Arbeit); stueckProDruck nur noch fuer Gesamtpreise
+        // Preis je Stueck einer Datei: Filament, Zeit und Arbeitszeit der Platte werden auf die Teile darauf verteilt
+        public static Preis Fuer(Eintrag e, Einstellungen p) { int n = e.Platte; return Rechne(e.Gramm / n, e.Sekunden / n, p, n); }
+        // wie viele Drucke braucht man fuer so viele Stueck
+        public static int Drucke(Eintrag e, int stueck) { int n = e.Platte; return Math.Max(1, (stueck + n - 1) / n); }
+        // stueckProDruck = Teile auf einer Platte: die Arbeitszeit des Drucks verteilt sich auf sie
         public static Preis Rechne(double g, double s, Einstellungen p, double stueckProDruck)
         {
             var x = new Preis();
             double h = s / 3600.0;
-            stueckProDruck = 1;
+            if (stueckProDruck < 1) stueckProDruck = 1;
             x.Filament = g / 1000.0 * p.Filament * (1 + p.Fehldruck / 100.0);
             x.Strom = h * p.Watt / 1000.0 * p.Strom;
             x.Verschleiss = h * p.Verschleiss;

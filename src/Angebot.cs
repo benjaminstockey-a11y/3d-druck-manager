@@ -168,6 +168,7 @@ namespace DruckManager
         static readonly string[] ZahlArten = { "Keine Angabe", "Vorkasse per Überweisung", "PayPal", "Vorkasse per Überweisung oder PayPal", "Bar bei Abholung/Lieferung" };
         static string zahlArt = "", zahlDaten = "";
         static AngebotDaten druck; static string druckNr = ""; static int druckTage = 14;
+        static double druckRabatt; static bool druckRabattProzent = true;
 
         // neues Angebot aus ausgewaehlten Modellen
         public static void Dialog(IWin32Window owner, Bibliothek bib, Lager lager, List<KeyValuePair<Eintrag, int>> modelle)
@@ -181,7 +182,7 @@ namespace DruckManager
                 Posten = modelle.Where(x => x.Key != null).Select(x => new AngebotPosten
                 {
                     Datei = x.Key.Datei, Text = Path.GetFileNameWithoutExtension(x.Key.Name), Menge = Math.Max(1, x.Value),
-                    Preis = x.Key.Quelle > 0 ? Preis.Rechne(x.Key.Gramm, x.Key.Sekunden, st).Verkauf : 0
+                    Preis = x.Key.Quelle > 0 ? Preis.Fuer(x.Key, st).Verkauf : 0
                 }).ToList()
             };
             if (daten.Posten.Count == 0) return;
@@ -253,6 +254,9 @@ namespace DruckManager
                 var de = new CultureInfo("de-DE");
                 foreach (var p in posten) g.Rows.Add(p.Text, p.Menge, p.Preis.ToString("0.00", de), Fmt.Eur(p.Preis * p.Menge));
                 var lSumme = new Label { Left = 16, Width = 810, Height = 24, TextAlign = ContentAlignment.MiddleRight, Font = Design.Fett(11f), ForeColor = Design.Text, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
+                var nRabatt = new NumericUpDown { Width = 70, Minimum = 0, Maximum = 100000, DecimalPlaces = 2, Increment = 1, Value = (decimal)Math.Max(0, daten.Rabatt), TextAlign = HorizontalAlignment.Right, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                var cRabArt = new ComboBox { Width = 52, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                cRabArt.Items.AddRange(new object[] { "%", "€" }); cRabArt.SelectedIndex = daten.RabattProzent || daten.Rabatt <= 0 ? 0 : 1;
                 Action rechnen = () =>
                 {
                     double sum = 0;
@@ -265,13 +269,17 @@ namespace DruckManager
                         r.Cells[3].Value = Fmt.Eur(pr * posten[i].Menge);
                         sum += pr * posten[i].Menge;
                     }
+                    double rab = AngebotDaten.RabattVon(sum, (double)nRabatt.Value, cRabArt.SelectedIndex == 0);
+                    string rabText = rab > 0 ? "Zwischensumme " + Fmt.Eur(sum) + "   ·   Rabatt −" + Fmt.Eur(rab) + "   ·   " : "";
+                    sum -= rab;
                     if (cMwst.Checked)
                     {
                         double ust = Math.Round(sum * (double)nSatz.Value / 100.0, 2);
-                        lSumme.Text = "Netto " + Fmt.Eur(sum) + "   ·   MwSt. " + nSatz.Value + " % " + Fmt.Eur(ust) + "   ·   Gesamt " + Fmt.Eur(sum + ust);
+                        lSumme.Text = rabText + "Netto " + Fmt.Eur(sum) + "   ·   MwSt. " + nSatz.Value + " % " + Fmt.Eur(ust) + "   ·   Gesamt " + Fmt.Eur(sum + ust);
                     }
-                    else lSumme.Text = "Summe: " + Fmt.Eur(sum);
+                    else lSumme.Text = rabText + "Summe: " + Fmt.Eur(sum);
                 };
+                nRabatt.ValueChanged += (s, a) => rechnen(); cRabArt.SelectedIndexChanged += (s, a) => rechnen();
                 cMwst.CheckedChanged += (s, a) => rechnen(); nSatz.ValueChanged += (s, a) => rechnen();
                 g.CellEndEdit += (s, a) => rechnen();
                 d.Controls.Add(g);
@@ -303,7 +311,7 @@ namespace DruckManager
                             var worte = q.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
                             treffer = alle.Where(x => worte.All(wt => (x.Name ?? "").IndexOf(wt, StringComparison.CurrentCultureIgnoreCase) >= 0 || (x.Datei ?? "").IndexOf(wt, StringComparison.CurrentCultureIgnoreCase) >= 0)).Take(500).ToList();
                             lb.BeginUpdate(); lb.Items.Clear();
-                            foreach (var x in treffer) lb.Items.Add(Path.GetFileNameWithoutExtension(x.Name) + (x.Quelle > 0 ? "   ·   " + Fmt.Eur(Preis.Rechne(x.Gramm, x.Sekunden, st).Verkauf) : "   ·   noch kein Preis"));
+                            foreach (var x in treffer) lb.Items.Add(Path.GetFileNameWithoutExtension(x.Name) + (x.Quelle > 0 ? "   ·   " + Fmt.Eur(Preis.Fuer(x, st).Verkauf) : "   ·   noch kein Preis"));
                             lb.EndUpdate();
                         };
                         such.TextChanged += (s2, a2) => filtern();
@@ -338,7 +346,7 @@ namespace DruckManager
                             foreach (int i in lb.SelectedIndices)
                             {
                                 var x = treffer[i];
-                                neu(new Posten { E = x, Text = Path.GetFileNameWithoutExtension(x.Name), Menge = 1, Preis = x.Quelle > 0 ? Preis.Rechne(x.Gramm, x.Sekunden, st).Verkauf : 0 });
+                                neu(new Posten { E = x, Text = Path.GetFileNameWithoutExtension(x.Name), Menge = 1, Preis = x.Quelle > 0 ? Preis.Fuer(x, st).Verkauf : 0 });
                             }
                         }
                         rechnen();
@@ -375,6 +383,10 @@ namespace DruckManager
                 };
                 y += 38;
                 lSumme.Top = y; d.Controls.Add(lSumme);
+                y += 30;
+                var lRab = lab("Rabatt", 368, y + 4); lRab.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+                nRabatt.Left = 420; nRabatt.Top = y; cRabArt.Left = 494; cRabArt.Top = y;
+                d.Controls.Add(nRabatt); d.Controls.Add(cRabArt);
                 // Uebergabe: Selbstabholung oder Versand (Versand = eigene Position, Preis in der Tabelle aenderbar)
                 var lUeb = lab("Übergabe", 16, y + 4); lUeb.Anchor = AnchorStyles.Left | AnchorStyles.Bottom; lUeb.BringToFront();
                 var cUeb = new ComboBox { Left = 90, Top = y, Width = 260, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
@@ -448,10 +460,12 @@ namespace DruckManager
                         if (istNeu) daten.Datum = DateTime.Now;
                         if (re) { daten.Leistungsdatum = dLeist.Value.Date; daten.Steuernummer = tSteuer.Text.Trim(); st.Steuernummer = daten.Steuernummer; }
                         druck = daten; druckNr = tNr.Text.Trim(); druckTage = (int)nTage.Value;
+                        druckRabatt = (double)nRabatt.Value; druckRabattProzent = cRabArt.SelectedIndex == 0;
                         zahlArt = cZahl.SelectedIndex > 0 ? (string)cZahl.SelectedItem : ""; zahlDaten = tZahl.Text.Trim();
                         string liefNeu = cUeb.SelectedIndex == 1 ? "abholung" : cUeb.SelectedIndex == 2 ? "versand" : cUeb.SelectedIndex == 3 ? "liefern" : "";
                         Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked, daten.Datum, liefNeu, cMwst.Checked ? (double)nSatz.Value : -1);
                         daten.Zahlung = cZahl.SelectedIndex > 0 ? (string)cZahl.SelectedItem : ""; daten.ZahlDaten = tZahl.Text.Trim(); st.AngebotZahlDaten = daten.ZahlDaten;
+                        daten.Rabatt = (double)nRabatt.Value; daten.RabattProzent = cRabArt.SelectedIndex == 0;
                         daten.MwSt = cMwst.Checked; daten.MwStSatz = (double)nSatz.Value; st.AngebotMwSt = cMwst.Checked; st.AngebotMwStSatz = (double)nSatz.Value;
                         daten.Lieferung = liefNeu;
                         var vp = posten.FirstOrDefault(x => x.Versand);
@@ -551,7 +565,7 @@ namespace DruckManager
                 catch (Exception) { }
                 pdf.Absatz(cText, y + 14, cMenge - cText - 60, p.Text, 10, true, text);
                 if (technik && p.E != null && p.E.Quelle > 0)
-                    pdf.Text(cText, y + 30, "ca. " + Fmt.Gramm(p.E.Gramm) + " Filament · Druckzeit " + Fmt.Zeit(p.E.Sekunden) + (p.E.GX > 0 ? string.Format(" · {0:0}×{1:0}×{2:0} mm", p.E.GX, p.E.GY, p.E.GZ) : ""), 8, false, leise);
+                    pdf.Text(cText, y + 30, "ca. " + Fmt.Gramm(p.E.Gramm / p.E.Platte) + " Filament · Druckzeit " + Fmt.Zeit(p.E.Sekunden / p.E.Platte) + " je Stück" + (p.E.GX > 0 ? string.Format(" · {0:0}×{1:0}×{2:0} mm", p.E.GX, p.E.GY, p.E.GZ) : ""), 8, false, leise);
                 pdf.Text(cMenge, y + 18, p.Menge.ToString(), 10, false, text, 1);
                 pdf.Text(cPreis, y + 18, Fmt.Eur(p.Preis), 10, false, text, 1);
                 pdf.Text(cGes - 4, y + 18, Fmt.Eur(p.Preis * p.Menge), 10, true, text, 1);
@@ -560,6 +574,17 @@ namespace DruckManager
                 pdf.Linie(L, y - 2, R, y - 2, rand);
             }
             y += 14;
+            double rabatt = AngebotDaten.RabattVon(summe, druckRabatt, druckRabattProzent);
+            if (rabatt > 0)
+            {
+                pdf.Text(R - 190, y - 4, "Zwischensumme", 10, false, leise);
+                pdf.Text(R - 8, y - 4, Fmt.Eur(summe), 10, false, text, 1);
+                y += 16;
+                pdf.Text(R - 190, y - 4, "abzgl. Rabatt" + (druckRabattProzent ? " " + druckRabatt.ToString("0.##", new CultureInfo("de-DE")) + " %" : ""), 10, false, leise);
+                pdf.Text(R - 8, y - 4, "−" + Fmt.Eur(rabatt), 10, false, Color.FromArgb(21, 128, 61), 1);
+                y += 22;
+                summe -= rabatt;
+            }
             if (mwst >= 0)
             {
                 double ust = Math.Round(summe * mwst / 100.0, 2);
@@ -633,7 +658,15 @@ namespace DruckManager
         public double MwStSatz { get; set; }
         public string Pdf { get; set; }
         public List<AngebotPosten> Posten { get; set; }
-        public double Netto { get { return (Posten ?? new List<AngebotPosten>()).Sum(x => x.Preis * x.Menge); } }
+        public double Rabatt { get; set; }
+        public bool RabattProzent { get; set; }
+        public double Zwischen { get { return (Posten ?? new List<AngebotPosten>()).Sum(x => x.Preis * x.Menge); } }
+        public double Netto { get { double z = Zwischen; return z - RabattVon(z, Rabatt, RabattProzent); } }
+        public static double RabattVon(double summe, double rabatt, bool prozent)
+        {
+            if (rabatt <= 0 || summe <= 0) return 0;
+            return prozent ? Math.Round(summe * Math.Min(100, rabatt) / 100.0, 2) : Math.Min(rabatt, summe);
+        }
         public double Summe { get { double n = Netto; return MwSt ? n + Math.Round(n * MwStSatz / 100.0, 2) : n; } }
         public string KundeKurz { get { return ((Kunde ?? "").Replace("\r", "").Split('\n').FirstOrDefault(x => x.Trim().Length > 0) ?? "").Trim(); } }
 
@@ -649,7 +682,7 @@ namespace DruckManager
 
         public AngebotDaten Kopie()
         {
-            return new AngebotDaten { Art = Art, Zahlung = Zahlung, ZahlDaten = ZahlDaten, Lieferung = Lieferung, MwSt = MwSt, MwStSatz = MwStSatz, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
+            return new AngebotDaten { Rabatt = Rabatt, RabattProzent = RabattProzent, Art = Art, Zahlung = Zahlung, ZahlDaten = ZahlDaten, Lieferung = Lieferung, MwSt = MwSt, MwStSatz = MwStSatz, Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
                 Posten = (Posten ?? new List<AngebotPosten>()).Select(x => new AngebotPosten { Datei = x.Datei, Text = x.Text, Menge = x.Menge, Preis = x.Preis, Versand = x.Versand }).ToList() };
         }
     }

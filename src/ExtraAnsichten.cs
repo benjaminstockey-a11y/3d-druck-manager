@@ -209,11 +209,11 @@ namespace DruckManager
                 {
                     var v = lager.Warteschlange[i]; var e = EintragAn(i);
                     if (e == null) { t.Rows.Add(Path.GetFileName(v.Datei) + "  (Datei fehlt)", v.Stueck, "–", "–", "–", "–"); continue; }
-                    var p = Preis.Rechne(e.Gramm, e.Sekunden, bib.Einst);
+                    var p = Preis.Fuer(e, bib.Einst); int nP = e.Platte;
                     double g = e.Gramm * v.Stueck, s = e.Sekunden * v.Stueck;
                     if (e.Quelle == 2) geschaetzt = true;
-                    gG += g; sG += s; kG += p.Selbstkosten * v.Stueck; vG += p.Verkauf * v.Stueck;
-                    t.Rows.Add(e.Name, v.Stueck, e.Quelle > 0 ? Fmt.Gramm(g) : "–", e.Quelle > 0 ? Fmt.Zeit(s) : "–", e.Quelle > 0 ? Fmt.Eur(p.Selbstkosten * v.Stueck) : "–", e.Quelle > 0 ? Fmt.Eur(p.Verkauf * v.Stueck) : "–");
+                    gG += g; sG += s; kG += p.Selbstkosten * nP * v.Stueck; vG += p.Verkauf * nP * v.Stueck;
+                    t.Rows.Add(e.Name, v.Stueck, e.Quelle > 0 ? Fmt.Gramm(g) : "–", e.Quelle > 0 ? Fmt.Zeit(s) : "–", e.Quelle > 0 ? Fmt.Eur(p.Selbstkosten * nP * v.Stueck) : "–", e.Quelle > 0 ? Fmt.Eur(p.Verkauf * nP * v.Stueck) : "–");
                 }
                 var letzte = lager.Filamente.FirstOrDefault(f => f.Name == lager.LetzteSorte);
                 double da = letzte != null ? letzte.Voll * letzte.Rollengewicht + letzte.Angebrochen : 0;
