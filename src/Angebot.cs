@@ -615,7 +615,13 @@ namespace DruckManager
             Color text = Color.FromArgb(15, 23, 42), leise = Color.FromArgb(100, 116, 139), akzent = Color.FromArgb(37, 99, 235), rand = Color.FromArgb(226, 232, 240);
             float L = 50, R = PdfSchreiber.B - 50;
             // Kopf: Logo links, Absender rechts
-            if (Logo.Bild != null) pdf.Bild(Logo.Bild, L, 36, 150, 99);
+            if (Logo.Bild != null)
+            {
+                // Seitenverhaeltnis behalten, max. 220 x 100 pt
+                float lb = 220, lh = lb * Logo.Bild.Height / Logo.Bild.Width;
+                if (lh > 100) { lh = 100; lb = lh * Logo.Bild.Width / Logo.Bild.Height; }
+                pdf.Bild(Logo.Bild, L, 36 + (100 - lh) / 2, lb, lh);
+            }
             float ya = 50;
             foreach (var z in (absender ?? "").Replace("\r", "").Split('\n').Where(x => x.Trim().Length > 0))
             { pdf.Text(R, ya, z.Trim(), ya == 50 ? 11 : 9, ya == 50, ya == 50 ? text : leise, 1); ya += 14; }
