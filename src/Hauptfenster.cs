@@ -599,7 +599,8 @@ namespace DruckManager
             }
         }
 
-        // gleiche Dateien (gleiche Groesse + gleicher Inhalt) finden; Doppelte wandern in den Ordner "_Doppelte" der Sammlung
+        // gleiche Dateien finden: exakt gleicher Inhalt ODER gleiches Modell (3MF mit gleicher Geometrie, die der Slicer
+        // nur mit anderen Zusatzdaten gespeichert hat, z. B. "Modell (2).3mf"; STL mit anderer Kopfzeile)
         void DoppelteFinden()
         {
             List<Eintrag> alle; lock (bib.Sperre) alle = bib.Eintraege.ToList();
@@ -609,20 +610,74 @@ namespace DruckManager
             {
                 try
                 {
+                    var kandidaten = new HashSet<Eintrag>();
                     foreach (var g in alle.GroupBy(e => { try { return new FileInfo(bib.Pfad(e)).Length; } catch (Exception) { return -1L; } }).Where(g => g.Key > 0 && g.Count() > 1))
+                        foreach (var e in g) kandidaten.Add(e);
+                    foreach (var g in alle.GroupBy(e => NameStamm(e.Datei)).Where(g => g.Count() > 1))
+                        foreach (var e in g) kandidaten.Add(e);
+                    var nachSchluessel = new Dictionary<string, List<Eintrag>>();
+                    foreach (var e in kandidaten)
                     {
-                        var nachHash = g.GroupBy(e =>
-                        {
-                            try { using (var md5 = System.Security.Cryptography.MD5.Create()) using (var fs = File.OpenRead(bib.Pfad(e))) return BitConverter.ToString(md5.ComputeHash(fs)); }
-                            catch (Exception) { return Guid.NewGuid().ToString(); }
-                        });
-                        foreach (var h in nachHash.Where(h => h.Count() > 1)) gruppen.Add(h.OrderBy(x => x.Hinzu).ToList());
+                        string k = ModellSchluessel(bib.Pfad(e)); if (k == null) continue;
+                        List<Eintrag> l; if (!nachSchluessel.TryGetValue(k, out l)) nachSchluessel[k] = l = new List<Eintrag>();
+                        l.Add(e);
                     }
+                    foreach (var l in nachSchluessel.Values.Where(x => x.Count > 1))
+                        gruppen.Add(l.OrderBy(x => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(x.Datei), @"\(\d+\)|kopie|copy|\+", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? 1 : 0)
+                            .ThenBy(x => Path.GetFileName(x.Datei).Length).ThenByDescending(x => x.Hinzu).ToList());
                 }
                 catch (Exception) { }
                 BeginInvokeSicher(() => { Cursor = Cursors.Default; statusLabel.Text = ""; DoppelteZeigen(gruppen); });
             }) { IsBackground = true };
             t.Start();
+        }
+
+        static string NameStamm(string datei)
+        {
+            string n = Path.GetFileNameWithoutExtension(datei ?? "").Replace('+', ' ').Replace('_', ' ');
+            n = System.Text.RegularExpressions.Regex.Replace(n, @"\s*\(\d+\)\s*$", "");
+            return (string.Join(" ", n.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) + Path.GetExtension(datei ?? "")).ToLowerInvariant();
+        }
+
+        // Inhalt, auf den es ankommt: bei 3MF nur die Modell-Geometrie, bei Binaer-STL ohne die 80-Byte-Kopfzeile
+        static string ModellSchluessel(string pfad)
+        {
+            try
+            {
+                string e = Path.GetExtension(pfad).ToLowerInvariant();
+                using (var md5 = System.Security.Cryptography.MD5.Create())
+                {
+                    if (e == ".3mf")
+                    {
+                        using (var fs = File.OpenRead(pfad))
+                        using (var z = new System.IO.Compression.ZipArchive(fs, System.IO.Compression.ZipArchiveMode.Read))
+                        {
+                            var teile = z.Entries.Where(x => x.FullName.StartsWith("3D/", StringComparison.OrdinalIgnoreCase) && x.FullName.EndsWith(".model", StringComparison.OrdinalIgnoreCase)).OrderBy(x => x.FullName).ToList();
+                            if (teile.Count == 0) return null;
+                            var sb = new System.Text.StringBuilder("3mf:");
+                            foreach (var x in teile) using (var st = x.Open()) sb.Append(x.FullName).Append('=').Append(BitConverter.ToString(md5.ComputeHash(st))).Append(';');
+                            return sb.ToString();
+                        }
+                    }
+                    byte[] d = File.ReadAllBytes(pfad);
+                    if (e == ".stl" && d.Length > 84 && !(d[0] == 's' && d[1] == 'o' && d[2] == 'l' && d[3] == 'i' && d[4] == 'd'))
+                        return "stl:" + BitConverter.ToString(md5.ComputeHash(d, 80, d.Length - 80));
+                    return e + ":" + BitConverter.ToString(md5.ComputeHash(d));
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        struct SHFILEOPSTRUCT { public IntPtr hwnd; public uint wFunc; public string pFrom; public string pTo; public ushort fFlags; public bool fAnyOperationsAborted; public IntPtr hNameMappings; public string lpszProgressTitle; }
+        [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
+
+        // in den Papierkorb (wiederherstellbar)
+        static bool InPapierkorb(string pfad)
+        {
+            var op = new SHFILEOPSTRUCT { wFunc = 3, pFrom = pfad + "\0\0", fFlags = 0x0040 | 0x0010 | 0x0004 | 0x0400 };
+            return SHFileOperation(ref op) == 0 && !File.Exists(pfad);
         }
 
         void DoppelteZeigen(List<List<Eintrag>> gruppen)
@@ -633,7 +688,7 @@ namespace DruckManager
             using (var d = new Form { Text = "Doppelte Dateien", Width = 760, Height = 520, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(9.75f), BackColor = Design.Flaeche, MinimizeBox = false })
             {
                 var kopf = new Label { Dock = DockStyle.Top, Height = 54, Padding = new Padding(14, 10, 14, 0), UseMnemonic = false,
-                    Text = gruppen.Count + " Datei(en) liegen mehrfach vor (" + ueberzahl + " Kopien, " + (platz / 1048576.0).ToString("0.0") + " MB).\nAngehakte Kopien werden in den Ordner „_Doppelte“ der Sammlung verschoben (nicht gelöscht). Die älteste Datei bleibt." };
+                    Text = gruppen.Count + " Datei(en) liegen mehrfach vor (" + ueberzahl + " Kopien, " + (platz / 1048576.0).ToString("0.0") + " MB).\nAngehakte Kopien kommen in den Papierkorb (wiederherstellbar). Die Datei mit dem saubersten Namen bleibt." };
                 var lv = new ListView { Dock = DockStyle.Fill, View = View.Details, CheckBoxes = true, FullRowSelect = true, BorderStyle = BorderStyle.None };
                 lv.Columns.Add("Datei", 430); lv.Columns.Add("Projekt", 200); lv.Columns.Add("Hinzugefügt", 100);
                 foreach (var g in gruppen)
@@ -645,30 +700,25 @@ namespace DruckManager
                     }
                 lv.ItemCheck += (s, a) => { if (lv.Items[a.Index].Tag == null) a.NewValue = CheckState.Unchecked; };
                 var unten = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 52, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(10) };
-                var ok = new Button { Text = "Angehakte verschieben", AutoSize = true, Height = 32, DialogResult = DialogResult.OK };
+                var ok = new Button { Text = "Angehakte in den Papierkorb", AutoSize = true, Height = 32, DialogResult = DialogResult.OK };
                 var ab = new Button { Text = "Abbrechen", AutoSize = true, Height = 32, DialogResult = DialogResult.Cancel };
                 Design.Knopf(ok, true); Design.Knopf(ab, false);
                 unten.Controls.Add(ab); unten.Controls.Add(ok);
                 d.Controls.Add(lv); d.Controls.Add(unten); d.Controls.Add(kopf);
                 d.CancelButton = ab;
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-                string ziel = Path.Combine(bib.Einst.Bibliothek, "_Doppelte");
                 int n = 0;
                 foreach (ListViewItem it in lv.Items)
                 {
                     var e = it.Tag as Eintrag; if (e == null || !it.Checked) continue;
                     try
                     {
-                        string q = bib.Pfad(e), z = Path.Combine(ziel, e.Datei);
-                        Directory.CreateDirectory(Path.GetDirectoryName(z));
-                        for (int k = 2; File.Exists(z); k++) z = Path.Combine(Path.GetDirectoryName(z), Path.GetFileNameWithoutExtension(e.Datei) + " (" + k + ")" + Path.GetExtension(e.Datei));
-                        File.Move(q, z);
-                        if (File.Exists(q + ".png")) try { File.Move(q + ".png", z + ".png"); } catch (Exception) { }
-                        n++;
+                        string q = bib.Pfad(e);
+                        if (InPapierkorb(q)) { n++; if (File.Exists(q + ".png")) InPapierkorb(q + ".png"); }
                     }
                     catch (Exception) { }
                 }
-                var t = new System.Threading.Thread(() => { bib.Abgleichen(); bib.Speichern(); BeginInvokeSicher(() => { letzteProjektSignatur = ""; Aktualisieren(); statusLabel.Text = n + " doppelte Datei(en) nach „_Doppelte“ verschoben"; }); }) { IsBackground = true };
+                var t = new System.Threading.Thread(() => { bib.Abgleichen(); bib.Speichern(); BeginInvokeSicher(() => { letzteProjektSignatur = ""; Aktualisieren(); statusLabel.Text = n + " doppelte Datei(en) in den Papierkorb gelegt"; }); }) { IsBackground = true };
                 t.Start();
             }
         }
