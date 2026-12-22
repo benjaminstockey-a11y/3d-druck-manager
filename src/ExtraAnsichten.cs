@@ -415,4 +415,91 @@ namespace DruckManager
             finally { fuellt = false; }
         }
     }
+
+    // ------------------------------------------------------------------ gespeicherte Angebote
+    public class AngeboteAnsicht : SeitenAnsicht
+    {
+        readonly Lager lager; readonly Bibliothek bib;
+        readonly DataGridView t;
+        List<AngebotDaten> alle = new List<AngebotDaten>();
+
+        public AngeboteAnsicht(Lager l, Bibliothek b) : base("Angebote")
+        {
+            lager = l; bib = b;
+            unter.Text = "Alle erstellten Angebote – Doppelklick zum Bearbeiten. Neue Angebote: Modelle → Rechtsklick „📄 Angebot …“ oder hier „＋ Neues Angebot“.";
+            t = Tabelle(); t.MultiSelect = false;
+            t.Columns.Add(Spalte("nr", "Nr.", 70, false));
+            t.Columns.Add(Spalte("datum", "Datum", 60, false));
+            t.Columns.Add(Spalte("kunde", "Kunde", 160, false));
+            t.Columns.Add(Spalte("pos", "Positionen", 200, false));
+            t.Columns.Add(Spalte("summe", "Summe", 60, true));
+            t.Columns.Add(Spalte("status", "Status", 80, false));
+            t.CellDoubleClick += (s, a) => { if (a.RowIndex >= 0) BearbeitenAuswahl(); };
+            inhalt.Controls.Add(Karte(t));
+            Knopf("✎  Bearbeiten", true, (s, a) => BearbeitenAuswahl());
+            Knopf("＋  Neues Angebot", false, (s, a) =>
+            {
+                var d = new AngebotDaten { Datum = DateTime.Now, Tage = 14, Status = "offen", Klein = bib.Einst.AngebotKleinunternehmer, Technik = bib.Einst.AngebotTechnik,
+                    Absender = string.IsNullOrWhiteSpace(bib.Einst.AngebotAbsender) ? "Ben's 3D Studio" : bib.Einst.AngebotAbsender, Fuss = bib.Einst.AngebotFuss ?? "",
+                    Posten = new List<AngebotPosten> { new AngebotPosten { Text = "Neue Position", Menge = 1, Preis = 0 } } };
+                Angebot.Bearbeiten(FindForm(), bib, lager, d, true); Aktualisieren();
+            });
+            Knopf("📄  PDF öffnen", false, (s, a) =>
+            {
+                var x = Auswahl(); if (x == null) return;
+                if (string.IsNullOrEmpty(x.Pdf) || !File.Exists(x.Pdf)) { MessageBox.Show(this, "Die PDF gibt es nicht mehr – mit „Bearbeiten“ und „Speichern“ wird sie neu erstellt.", "Angebote"); return; }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(x.Pdf) { UseShellExecute = true }); } catch (Exception ex) { MessageBox.Show(this, ex.Message, "Angebote"); }
+            });
+            Knopf("✓  Angenommen", false, (s, a) => StatusSetzen("angenommen"));
+            Knopf("✗  Abgelehnt", false, (s, a) => StatusSetzen("abgelehnt"));
+            Knopf("⧉  Als Vorlage kopieren", false, (s, a) =>
+            {
+                var x = Auswahl(); if (x == null) return;
+                Angebot.Bearbeiten(FindForm(), bib, lager, x.Kopie(), true); Aktualisieren();
+            });
+            Knopf("Löschen", false, (s, a) =>
+            {
+                var x = Auswahl(); if (x == null) return;
+                if (MessageBox.Show(this, "Angebot " + x.Nr + " löschen? (Die PDF bleibt im Ordner erhalten.)", "Angebote", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                AngebotSpeicher.Loeschen(x.Nr); Aktualisieren();
+            });
+        }
+
+        AngebotDaten Auswahl() { return t.CurrentRow != null ? t.CurrentRow.Tag as AngebotDaten : null; }
+
+        void BearbeitenAuswahl()
+        {
+            var x = Auswahl(); if (x == null) return;
+            Angebot.Bearbeiten(FindForm(), bib, lager, x, false); Aktualisieren();
+        }
+
+        void StatusSetzen(string st)
+        {
+            var x = Auswahl(); if (x == null) return;
+            x.Status = x.Status == st ? "offen" : st;
+            AngebotSpeicher.Speichern(x); Aktualisieren();
+        }
+
+        public override void Aktualisieren()
+        {
+            string merk = Auswahl() != null ? Auswahl().Nr : null;
+            alle = AngebotSpeicher.Alle().OrderByDescending(x => x.Datum).ToList();
+            t.Rows.Clear();
+            foreach (var x in alle)
+            {
+                string pos = string.Join(", ", (x.Posten ?? new List<AngebotPosten>()).Select(p => (p.Menge > 1 ? p.Menge + "× " : "") + p.Text));
+                string st = x.Status == "angenommen" ? "●+angenommen" : x.Status == "abgelehnt" ? "●!abgelehnt" : "●~offen";
+                int i = t.Rows.Add(x.Nr, x.Datum.ToString("dd.MM.yy"), x.KundeKurz, pos, Fmt.Eur(x.Summe), st);
+                t.Rows[i].Tag = x;
+                if (x.Nr == merk) t.CurrentCell = t.Rows[i].Cells[0];
+            }
+            var offen = alle.Where(x => x.Status != "angenommen" && x.Status != "abgelehnt").ToList();
+            var an = alle.Where(x => x.Status == "angenommen").ToList();
+            Kennzahlen(
+                new Kennzahl("Angebote", alle.Count.ToString(), null, Design.Akzent),
+                new Kennzahl("Offen", offen.Count.ToString(), offen.Count > 0 ? Fmt.Eur(offen.Sum(x => x.Summe)) : null, Design.Akzent),
+                new Kennzahl("Angenommen", an.Count.ToString(), an.Count > 0 ? Fmt.Eur(an.Sum(x => x.Summe)) : null, Design.Gruen),
+                new Kennzahl("Annahmequote", alle.Count(x => x.Status != "offen" && !string.IsNullOrEmpty(x.Status)) > 0 ? (100.0 * an.Count / alle.Count(x => x.Status == "angenommen" || x.Status == "abgelehnt")).ToString("0") + " %" : "–", null, Design.Akzent));
+        }
+    }
 }

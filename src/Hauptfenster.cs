@@ -22,7 +22,7 @@ namespace DruckManager
         static readonly Color Orange = Design.Orange;
         ToolStripLabel preisStatus; ToolStripButton bMax;
         Lager lager; FilamentAnsicht filamentAnsicht; TeileAnsicht teileAnsicht; Control modellAnsicht;
-        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; WarteschlangeAnsicht warteAnsicht; HistorieAnsicht histAnsicht; WartungAnsicht wartAnsicht; Button bWarte, bAngebot; ToolStripLabel sortLabel; Button bGedruckt;
+        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; WarteschlangeAnsicht warteAnsicht; HistorieAnsicht histAnsicht; WartungAnsicht wartAnsicht; AngeboteAnsicht angAnsicht; Button bWarte, bAngebot; ToolStripLabel sortLabel; Button bGedruckt;
 
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
@@ -201,6 +201,7 @@ namespace DruckManager
             menue("📋   Druck-Warteschlange", (s, a) => Ansicht(4));
             menue("📈   Historie && Statistik", (s, a) => Ansicht(5));
             menue("🛠   Wartung", (s, a) => Ansicht(6));
+            menue("📄   Angebote", (s, a) => Ansicht(7));
             burger.DropDownItems.Add(new ToolStripSeparator());
             menue("⟳   Downloads prüfen", (s, a) => DownloadsPruefen());
             menue("📁   Sammlung im Explorer öffnen", (s, a) => SammlungOeffnen());
@@ -311,9 +312,11 @@ namespace DruckManager
             warteAnsicht.Gedruckt = (e, n) => GedrucktDialog(e, n);
             histAnsicht = new HistorieAnsicht(lager) { Visible = false };
             wartAnsicht = new WartungAnsicht(lager) { Visible = false };
+            angAnsicht = new AngeboteAnsicht(lager, bib) { Visible = false };
+            startAnsicht.Angebote.Click += (s, a) => Ansicht(7);
             var inhalt = new Panel { Dock = DockStyle.Fill };
             inhalt.Controls.Add(startAnsicht);
-            inhalt.Controls.Add(warteAnsicht); inhalt.Controls.Add(histAnsicht); inhalt.Controls.Add(wartAnsicht);
+            inhalt.Controls.Add(warteAnsicht); inhalt.Controls.Add(histAnsicht); inhalt.Controls.Add(wartAnsicht); inhalt.Controls.Add(angAnsicht);
             inhalt.Controls.Add(splitLinks); inhalt.Controls.Add(filamentAnsicht); inhalt.Controls.Add(teileAnsicht);
             Controls.Add(inhalt);
             Controls.Add(leiste);
@@ -519,17 +522,20 @@ namespace DruckManager
             startAnsicht.Historie.Info(imMonat > 0 ? imMonat + " Drucke im Monat" : "", "");
             int faellig = WartungAnsicht.Faellig(lager).Count;
             startAnsicht.Wartung.Info("", faellig > 0 ? "⚠ " + faellig + " fällig" : "");
+            int offeneAng = AngebotSpeicher.Alle().Count(x => x.Status != "angenommen" && x.Status != "abgelehnt");
+            startAnsicht.Angebote.Info(offeneAng > 0 ? offeneAng + " offen" : "", "");
         }
 
         void Ansicht(int n)
         {
             modellAnsicht.Visible = n == 0; filamentAnsicht.Visible = n == 1; teileAnsicht.Visible = n == 2; startAnsicht.Visible = n == 3;
-            warteAnsicht.Visible = n == 4; histAnsicht.Visible = n == 5; wartAnsicht.Visible = n == 6;
+            warteAnsicht.Visible = n == 4; histAnsicht.Visible = n == 5; wartAnsicht.Visible = n == 6; angAnsicht.Visible = n == 7;
+            if (n == 7) angAnsicht.Aktualisieren();
             if (n == 3) StartZahlen();
             if (n == 4) warteAnsicht.Aktualisieren();
             if (n == 5) histAnsicht.Aktualisieren();
             if (n == 6) wartAnsicht.Aktualisieren();
-            if (seite != null) seite.Text = n == 0 ? "›  Modelle" : n == 1 ? "›  Filament" : n == 2 ? "›  Ersatzteile && Zubehör" : n == 4 ? "›  Druck-Warteschlange" : n == 5 ? "›  Historie && Statistik" : n == 6 ? "›  Wartung" : "";
+            if (seite != null) seite.Text = n == 0 ? "›  Modelle" : n == 1 ? "›  Filament" : n == 2 ? "›  Ersatzteile && Zubehör" : n == 4 ? "›  Druck-Warteschlange" : n == 5 ? "›  Historie && Statistik" : n == 6 ? "›  Wartung" : n == 7 ? "›  Angebote" : "";
             navStart.Tag = n == 3 ? "aktiv" : null; navStart.ForeColor = n == 3 ? Color.White : Design.KopfLeise;
             var navs = new[] { navModelle, navFilament, navTeile };
             for (int i = 0; i < navs.Length; i++) { navs[i].Tag = i == n ? "aktiv" : null; navs[i].ForeColor = i == n ? Color.White : Design.KopfLeise; }

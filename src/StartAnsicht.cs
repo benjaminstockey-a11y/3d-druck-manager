@@ -10,7 +10,7 @@ namespace DruckManager
     public class StartAnsicht : Panel
     {
         public readonly Kachel Modelle, Filament, Teile;
-        public readonly Kachel Downloads, Sammlung, Einstellungen, Warteschlange, Historie, Wartung;
+        public readonly Kachel Downloads, Sammlung, Einstellungen, Warteschlange, Historie, Wartung, Angebote;
         readonly Label titel, unter;
 
         public StartAnsicht()
@@ -25,6 +25,7 @@ namespace DruckManager
             Warteschlange = new Kachel("📋", "Druck-Warteschlange", "Vorgemerkte Drucke, Zeit und Kosten", false);
             Historie = new Kachel("📈", "Historie & Statistik", "Was wann gedruckt wurde", false);
             Wartung = new Kachel("🛠", "Wartung", "Düse, Riemen, Schmieren – nach Druckstunden", false);
+            Angebote = new Kachel("📄", "Angebote", "Erstellen, bearbeiten, Status", false);
             Downloads = new Kachel("⟳", "Downloads prüfen", "Neue 3D-Dateien übernehmen", false);
             Sammlung = new Kachel("📁", "Sammlung öffnen", "Ordner im Explorer zeigen", false);
             Einstellungen = new Kachel("⚙", "Einstellungen", "Ordner, Slicer, Preise, Updates", false);
@@ -32,7 +33,7 @@ namespace DruckManager
             foreach (var k in Alle()) Controls.Add(k);
         }
 
-        IEnumerable<Kachel> Alle() { return new[] { Modelle, Filament, Teile, Warteschlange, Historie, Wartung, Downloads, Sammlung, Einstellungen }; }
+        IEnumerable<Kachel> Alle() { return new[] { Modelle, Filament, Teile, Warteschlange, Historie, Wartung, Angebote, Downloads, Sammlung, Einstellungen }; }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
@@ -54,11 +55,12 @@ namespace DruckManager
                 gross[i].Bounds = new Rectangle(x0 + sp * (kb + abst), y + ze * (176 + abst), kb, 176);
             }
             y += ((gross.Length + spalten - 1) / spalten) * (176 + abst) + 8;
-            var klein = new[] { Warteschlange, Historie, Wartung, Downloads, Sammlung, Einstellungen };
+            var klein = new[] { Warteschlange, Historie, Wartung, Angebote, Downloads, Sammlung, Einstellungen };
+            int sk = spalten == 1 ? 1 : 4, kk = (breite - abst * (sk - 1)) / sk;
             for (int i = 0; i < klein.Length; i++)
             {
-                int sp = i % spalten, ze = i / spalten;
-                klein[i].Bounds = new Rectangle(x0 + sp * (kb + abst), y + ze * (84 + abst), kb, 84);
+                int sp = i % sk, ze = i / sk;
+                klein[i].Bounds = new Rectangle(x0 + sp * (kk + abst), y + ze * (84 + abst), kk, 84);
             }
             Invalidate();
         }

@@ -164,33 +164,56 @@ namespace DruckManager
     public static class Angebot
     {
         public class Posten { public Eintrag E; public string Text; public int Menge; public double Preis; }
+        public const string EMAIL = "bens3dstudio@gmail.com";
 
+        // neues Angebot aus ausgewaehlten Modellen
         public static void Dialog(IWin32Window owner, Bibliothek bib, Lager lager, List<KeyValuePair<Eintrag, int>> modelle)
         {
             var st = bib.Einst;
-            var posten = modelle.Where(x => x.Key != null).Select(x => new Posten
+            var daten = new AngebotDaten
             {
-                E = x.Key, Text = Path.GetFileNameWithoutExtension(x.Key.Name), Menge = Math.Max(1, x.Value),
-                Preis = x.Key.Quelle > 0 ? Preis.Rechne(x.Key.Gramm, x.Key.Sekunden, st).Verkauf : 0
+                Datum = DateTime.Now, Tage = 14, Absender = string.IsNullOrWhiteSpace(st.AngebotAbsender) ? "Ben's 3D Studio" : st.AngebotAbsender,
+                Fuss = string.IsNullOrWhiteSpace(st.AngebotFuss) ? "Vielen Dank für Ihre Anfrage! Alle Teile werden im FDM-3D-Druck gefertigt. Farbe und Material nach Absprache." : st.AngebotFuss,
+                Klein = st.AngebotKleinunternehmer, Technik = st.AngebotTechnik, Status = "offen",
+                Posten = modelle.Where(x => x.Key != null).Select(x => new AngebotPosten
+                {
+                    Datei = x.Key.Datei, Text = Path.GetFileNameWithoutExtension(x.Key.Name), Menge = Math.Max(1, x.Value),
+                    Preis = x.Key.Quelle > 0 ? Preis.Rechne(x.Key.Gramm, x.Key.Sekunden, st).Verkauf : 0
+                }).ToList()
+            };
+            if (daten.Posten.Count == 0) return;
+            Bearbeiten(owner, bib, lager, daten, true);
+        }
+
+        // Angebot bearbeiten (neu oder gespeichert); true = PDF erstellt und gespeichert
+        public static bool Bearbeiten(IWin32Window owner, Bibliothek bib, Lager lager, AngebotDaten daten, bool istNeu)
+        {
+            var st = bib.Einst;
+            Dictionary<string, Eintrag> nachDatei;
+            lock (bib.Sperre) nachDatei = bib.Eintraege.GroupBy(x => x.Datei, StringComparer.OrdinalIgnoreCase).ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
+            var posten = (daten.Posten ?? new List<AngebotPosten>()).Select(x =>
+            {
+                Eintrag e = null; if (!string.IsNullOrEmpty(x.Datei)) nachDatei.TryGetValue(x.Datei, out e);
+                return new Posten { E = e, Text = x.Text, Menge = Math.Max(1, x.Menge), Preis = x.Preis };
             }).ToList();
-            if (posten.Count == 0) return;
-            using (var d = new Form { Text = "Angebot erstellen", Width = 860, Height = 720, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(9.75f), BackColor = Design.Grund, MinimizeBox = false, ShowInTaskbar = false })
+            bool erstellt = false;
+            using (var d = new Form { Text = istNeu ? "Angebot erstellen" : "Angebot " + daten.Nr + " bearbeiten", Width = 860, Height = 720, StartPosition = FormStartPosition.CenterParent, Font = Design.Schrift(9.75f), BackColor = Design.Grund, MinimizeBox = false, ShowInTaskbar = false })
             {
                 int y = 14;
                 Func<string, int, int, Label> lab = (t, x, yy) => { var l = new Label { Text = t, Left = x, Top = yy, AutoSize = true, ForeColor = Design.Leise, UseMnemonic = false }; d.Controls.Add(l); return l; };
                 lab("Absender (erscheint oben rechts und in der Fußzeile)", 16, y);
                 lab("Kunde / Empfänger", 440, y);
                 y += 20;
-                var tAbs = new TextBox { Left = 16, Top = y, Width = 400, Height = 86, Multiline = true, Text = string.IsNullOrWhiteSpace(st.AngebotAbsender) ? "Ben's 3D Studio" : st.AngebotAbsender };
-                var tKunde = new TextBox { Left = 440, Top = y, Width = 386, Height = 86, Multiline = true };
+                var tAbs = new TextBox { Left = 16, Top = y, Width = 400, Height = 86, Multiline = true, Text = daten.Absender ?? "" };
+                var tKunde = new TextBox { Left = 440, Top = y, Width = 386, Height = 86, Multiline = true, Text = daten.Kunde ?? "" };
                 d.Controls.Add(tAbs); d.Controls.Add(tKunde);
                 y += 96;
                 int nr = Math.Max(1, st.AngebotNummer + 1);
                 lab("Angebots-Nr.", 16, y + 4);
-                var tNr = new TextBox { Left = 110, Top = y, Width = 130, Text = "A-" + DateTime.Now.Year + "-" + nr.ToString("000") };
+                var tNr = new TextBox { Left = 110, Top = y, Width = 130, Text = istNeu || string.IsNullOrEmpty(daten.Nr) ? "A-" + DateTime.Now.Year + "-" + nr.ToString("000") : daten.Nr };
                 lab("Gültig (Tage)", 270, y + 4);
-                var nTage = new NumericUpDown { Left = 360, Top = y, Width = 60, Minimum = 1, Maximum = 365, Value = 14 };
-                var cKlein = new CheckBox { Left = 440, Top = y + 2, Width = 390, Text = "Kleinunternehmer-Hinweis (§ 19 UStG, keine USt.)", Checked = st.AngebotKleinunternehmer };
+                var nTage = new NumericUpDown { Left = 360, Top = y, Width = 60, Minimum = 1, Maximum = 365, Value = Math.Max(1, Math.Min(365, daten.Tage > 0 ? daten.Tage : 14)) };
+                var cKlein = new CheckBox { Left = 440, Top = y + 2, Width = 390, Text = "Kleinunternehmer-Hinweis (§ 19 UStG, keine USt.)", Checked = daten.Klein };
                 d.Controls.Add(tNr); d.Controls.Add(nTage); d.Controls.Add(cKlein);
                 y += 36;
 
@@ -229,7 +252,7 @@ namespace DruckManager
                 var bZub = new Button { Text = "＋  Zubehör aus Lager …", Left = 16, Top = y, Width = 190, Height = 30, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
                 var bFrei = new Button { Text = "＋  Freie Position", Left = 212, Top = y, Width = 150, Height = 30, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
                 var bWeg = new Button { Text = "Position entfernen", Left = 368, Top = y, Width = 150, Height = 30, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
-                var cTech = new CheckBox { Left = 530, Top = y + 5, Width = 300, Text = "Filament und Druckzeit mit angeben", Checked = st.AngebotTechnik, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                var cTech = new CheckBox { Left = 530, Top = y + 5, Width = 300, Text = "Filament und Druckzeit mit angeben", Checked = daten.Technik, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
                 Design.Knopf(bZub, false); Design.Knopf(bFrei, false); Design.Knopf(bWeg, false);
                 d.Controls.Add(bZub); d.Controls.Add(bFrei); d.Controls.Add(bWeg); d.Controls.Add(cTech);
                 Action<Posten> neu = np => { posten.Add(np); g.Rows.Add(np.Text, np.Menge, np.Preis.ToString("0.00", de), Fmt.Eur(np.Preis * np.Menge)); };
@@ -268,11 +291,10 @@ namespace DruckManager
                 y += 30;
                 lab("Text unter der Tabelle", 16, y);
                 y += 20;
-                var tFuss = new TextBox { Left = 16, Top = y, Width = 810, Height = 60, Multiline = true, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
-                    Text = string.IsNullOrWhiteSpace(st.AngebotFuss) ? "Vielen Dank für Ihre Anfrage! Alle Teile werden im FDM-3D-Druck gefertigt. Farbe und Material nach Absprache." : st.AngebotFuss };
+                var tFuss = new TextBox { Left = 16, Top = y, Width = 810, Height = 60, Multiline = true, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom, Text = daten.Fuss ?? "" };
                 d.Controls.Add(tFuss);
                 y += 70;
-                var ok = new Button { Text = "📄  PDF erstellen", Left = 560, Top = y, Width = 150, Height = 34, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
+                var ok = new Button { Text = istNeu ? "📄  PDF erstellen" : "💾  Speichern + PDF", Left = 560, Top = y, Width = 150, Height = 34, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
                 var ab = new Button { Text = "Abbrechen", Left = 716, Top = y, Width = 110, Height = 34, DialogResult = DialogResult.Cancel, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
                 Design.Knopf(ok, true); Design.Knopf(ab, false);
                 d.Controls.Add(ok); d.Controls.Add(ab); d.CancelButton = ab;
@@ -289,20 +311,32 @@ namespace DruckManager
                         string name = "Angebot " + tNr.Text.Trim() + (kunde.Length > 0 ? " " + kunde : "");
                         foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, ' ');
                         string pfad = Path.Combine(ordner, name.Trim() + ".pdf");
-                        Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked);
+                        if (istNeu) daten.Datum = DateTime.Now;
+                        Erzeugen(pfad, bib, posten, tAbs.Text, tKunde.Text, tNr.Text.Trim(), (int)nTage.Value, cKlein.Checked, tFuss.Text, cTech.Checked, daten.Datum);
+                        // alte PDF (anderer Name, z. B. Kunde geaendert) entfernen
+                        if (!string.IsNullOrEmpty(daten.Pdf) && !string.Equals(daten.Pdf, pfad, StringComparison.OrdinalIgnoreCase) && File.Exists(daten.Pdf)) try { File.Delete(daten.Pdf); } catch (Exception) { }
+                        daten.Nr = tNr.Text.Trim(); daten.Kunde = tKunde.Text; daten.Absender = tAbs.Text; daten.Fuss = tFuss.Text; daten.Tage = (int)nTage.Value;
+                        daten.Klein = cKlein.Checked; daten.Technik = cTech.Checked; daten.Pdf = pfad; daten.Geaendert = DateTime.Now;
+                        daten.Posten = posten.Select(x => new AngebotPosten { Datei = x.E != null ? x.E.Datei : null, Text = x.Text, Menge = x.Menge, Preis = x.Preis }).ToList();
+                        if (string.IsNullOrEmpty(daten.Status)) daten.Status = "offen";
+                        AngebotSpeicher.Speichern(daten);
                         st.AngebotTechnik = cTech.Checked;
-                        st.AngebotAbsender = tAbs.Text; st.AngebotFuss = tFuss.Text; st.AngebotKleinunternehmer = cKlein.Checked; st.AngebotNummer = nr;
+                        st.AngebotAbsender = tAbs.Text; st.AngebotFuss = tFuss.Text; st.AngebotKleinunternehmer = cKlein.Checked;
+                        if (istNeu) st.AngebotNummer = nr;
                         bib.SpeichereEinst();
+                        erstellt = true;
                         try { Process.Start(new ProcessStartInfo(pfad) { UseShellExecute = true }); } catch (Exception) { }
                         d.DialogResult = DialogResult.OK;
                     }
+                    catch (IOException ex) { MessageBox.Show(d, "Die PDF ist vermutlich noch geöffnet – bitte schließen und erneut speichern.\n\n" + ex.Message, "Angebot"); }
                     catch (Exception ex) { MessageBox.Show(d, "Angebot konnte nicht erstellt werden: " + ex.Message, "Angebot"); }
                 };
                 d.ShowDialog(owner);
             }
+            return erstellt;
         }
 
-        static void Erzeugen(string pfad, Bibliothek bib, List<Posten> posten, string absender, string kunde, string nr, int tage, bool klein, string fuss, bool technik)
+        static void Erzeugen(string pfad, Bibliothek bib, List<Posten> posten, string absender, string kunde, string nr, int tage, bool klein, string fuss, bool technik, DateTime datum)
         {
             var pdf = new PdfSchreiber();
             Color text = Color.FromArgb(15, 23, 42), leise = Color.FromArgb(100, 116, 139), akzent = Color.FromArgb(37, 99, 235), rand = Color.FromArgb(226, 232, 240);
@@ -312,6 +346,8 @@ namespace DruckManager
             float ya = 50;
             foreach (var z in (absender ?? "").Replace("\r", "").Split('\n').Where(x => x.Trim().Length > 0))
             { pdf.Text(R, ya, z.Trim(), ya == 50 ? 11 : 9, ya == 50, ya == 50 ? text : leise, 1); ya += 14; }
+            // E-Mail immer im Briefkopf
+            if ((absender ?? "").IndexOf(EMAIL, StringComparison.OrdinalIgnoreCase) < 0) { pdf.Text(R, ya, "E-Mail: " + EMAIL, 9, false, akzent, 1); ya += 14; }
             pdf.Linie(L, 150, R, 150, rand, 1);
             // Empfaenger
             float y = 182;
@@ -322,8 +358,8 @@ namespace DruckManager
             float yr = 182;
             Action<string, string> zeile = (a, b) => { pdf.Text(R - 130, yr, a, 9, false, leise); pdf.Text(R, yr, b, 9, true, text, 1); yr += 15; };
             zeile("Angebots-Nr.", nr);
-            zeile("Datum", DateTime.Now.ToString("dd.MM.yyyy"));
-            zeile("Gültig bis", DateTime.Now.AddDays(tage).ToString("dd.MM.yyyy"));
+            zeile("Datum", datum.ToString("dd.MM.yyyy"));
+            zeile("Gültig bis", datum.AddDays(tage).ToString("dd.MM.yyyy"));
             y = Math.Max(y, yr) + 30;
             pdf.Text(L, y, "Angebot", 22, true, text); y += 30;
             // Tabelle
@@ -376,7 +412,71 @@ namespace DruckManager
             float y = PdfSchreiber.H - 40;
             pdf.Linie(50, y - 14, PdfSchreiber.B - 50, y - 14, rand);
             string z = string.Join("  ·  ", (absender ?? "").Replace("\r", "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 0));
+            if (z.IndexOf(Angebot.EMAIL, StringComparison.OrdinalIgnoreCase) < 0) z += (z.Length > 0 ? "  ·  " : "") + Angebot.EMAIL;
             pdf.Text(PdfSchreiber.B / 2, y, z, 7.5f, false, leise, 2);
+        }
+    }
+
+    // ------------------------------------------------------------------ gespeicherte Angebote
+    public class AngebotPosten { public string Datei { get; set; } public string Text { get; set; } public int Menge { get; set; } public double Preis { get; set; } }
+
+    public class AngebotDaten
+    {
+        public string Nr { get; set; }
+        public DateTime Datum { get; set; }
+        public DateTime Geaendert { get; set; }
+        public int Tage { get; set; }
+        public string Absender { get; set; }
+        public string Kunde { get; set; }
+        public string Fuss { get; set; }
+        public bool Klein { get; set; }
+        public bool Technik { get; set; }
+        public string Status { get; set; }   // offen, angenommen, abgelehnt
+        public string Pdf { get; set; }
+        public List<AngebotPosten> Posten { get; set; }
+        public double Summe { get { return (Posten ?? new List<AngebotPosten>()).Sum(x => x.Preis * x.Menge); } }
+        public string KundeKurz { get { return ((Kunde ?? "").Replace("\r", "").Split('\n').FirstOrDefault(x => x.Trim().Length > 0) ?? "").Trim(); } }
+
+        public AngebotDaten Kopie()
+        {
+            return new AngebotDaten { Tage = Tage, Absender = Absender, Kunde = Kunde, Fuss = Fuss, Klein = Klein, Technik = Technik, Status = "offen", Datum = DateTime.Now,
+                Posten = (Posten ?? new List<AngebotPosten>()).Select(x => new AngebotPosten { Datei = x.Datei, Text = x.Text, Menge = x.Menge, Preis = x.Preis }).ToList() };
+        }
+    }
+
+    public static class AngebotSpeicher
+    {
+        static string Datei { get { return Path.Combine(Bibliothek.DatenOrdner, "angebote.json"); } }
+        static System.Web.Script.Serialization.JavaScriptSerializer Js() { return new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue }; }
+        public static event Action Geaendert;
+
+        public static List<AngebotDaten> Alle()
+        {
+            try { if (File.Exists(Datei)) return Js().Deserialize<List<AngebotDaten>>(File.ReadAllText(Datei, Encoding.UTF8)) ?? new List<AngebotDaten>(); }
+            catch (Exception) { }
+            return new List<AngebotDaten>();
+        }
+
+        static void Schreiben(List<AngebotDaten> l)
+        {
+            string tmp = Datei + ".tmp";
+            File.WriteAllText(tmp, Js().Serialize(l), Encoding.UTF8);
+            if (File.Exists(Datei)) File.Replace(tmp, Datei, null); else File.Move(tmp, Datei);
+            var h = Geaendert; if (h != null) h();
+        }
+
+        // ersetzt das Angebot mit derselben Nummer (bzw. haengt es an)
+        public static void Speichern(AngebotDaten a)
+        {
+            var l = Alle();
+            int i = l.FindIndex(x => string.Equals(x.Nr, a.Nr, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0) l[i] = a; else l.Add(a);
+            Schreiben(l);
+        }
+
+        public static void Loeschen(string nr)
+        {
+            var l = Alle(); l.RemoveAll(x => string.Equals(x.Nr, nr, StringComparison.OrdinalIgnoreCase)); Schreiben(l);
         }
     }
 }
