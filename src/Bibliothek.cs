@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -885,7 +885,15 @@ namespace DruckManager
             // eine Datei der Sammlung wurde gespeichert (z. B. im Slicer geslict und gespeichert) -> neu auswerten
             Eintrag e;
             lock (Sperre) e = Eintraege.FirstOrDefault(x => string.Equals(x.Datei, rel, StringComparison.OrdinalIgnoreCase));
-            if (e == null || !e.Analysiert) return;
+            if (e == null)
+            {
+                // neue Datei direkt in der Sammlung (oder einem Unterordner) abgelegt -> aufnehmen und auswerten
+                if (!Analyse.IstEndung3D(voll) || !File.Exists(voll)) return;
+                Abgleichen(); Speichern(); Feuer(); Anstossen();
+                Melde("Neue Datei in der Sammlung: " + Path.GetFileName(voll));
+                return;
+            }
+            if (!e.Analysiert) return;
             long len; try { len = new FileInfo(voll).Length; } catch (Exception) { return; }
             if (len == e.Laenge) return;   // unverändert
             Bearbeite(e);
