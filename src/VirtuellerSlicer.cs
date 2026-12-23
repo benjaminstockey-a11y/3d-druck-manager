@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -55,7 +55,14 @@ namespace DruckManager
         void VirtuellArbeit()
         {
             Thread.Sleep(20000);   // Programmstart nicht ausbremsen
-            lock (Sperre) foreach (var x in Eintraege) if ((x.Virtuell ?? "").StartsWith("Fehler: Slicer hat keinen G-Code erzeugt") && !x.Virtuell.Contains("–")) x.Virtuell = "";
+            // fehlgeschlagene Dateien nur dann erneut versuchen, wenn sich der Slicer geaendert hat (neue Version)
+            string slVer = SlicerVersion();
+            if (slVer != (Einst.FehlerSlicerVersion ?? ""))
+            {
+                lock (Sperre) foreach (var x in Eintraege) if ((x.Virtuell ?? "").StartsWith("Fehler: Slicer hat keinen G-Code erzeugt")) x.Virtuell = "";
+                Einst.FehlerSlicerVersion = slVer;
+                try { SpeichereEinst(); } catch (Exception) { }
+            }
             if (!Einst.Grob1193)
             {
                 // ersatzweise nur als Modelle geslicte Projekte einmal neu rechnen, damit der Grund festgehalten wird
@@ -88,6 +95,7 @@ namespace DruckManager
                     if (Einst.VirtuellAus) warum = "ausgeschaltet";
                     else if (Slicer.Finde(Einst) == null) warum = "Anycubic Slicer Next nicht gefunden";
                     else if (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline) warum = "pausiert (Akkubetrieb)";
+                    else if (SlicerGeoeffnet()) warum = "pausiert (Slicer ist geöffnet)";
                     else
                     {
                         bool analyseLaeuft;
@@ -133,6 +141,35 @@ namespace DruckManager
                 Speichern(); Feuer();
                 Thread.Sleep(1500);
             }
+        }
+
+        // laeuft der Anycubic Slicer gerade sichtbar (vom Benutzer geoeffnet)?
+        static bool SlicerGeoeffnet()
+        {
+            try
+            {
+                foreach (var p in Process.GetProcessesByName("AnycubicSlicerNext"))
+                {
+                    try { if (p.MainWindowHandle != IntPtr.Zero) return true; }
+                    catch (Exception) { }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
+
+        string SlicerVersion()
+        {
+            try
+            {
+                string exe = Slicer.Finde(Einst);
+                if (exe == null) return "";
+                var fi = new FileInfo(exe);
+                var vi = FileVersionInfo.GetVersionInfo(exe);
+                return (vi.FileVersion ?? "") + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks;
+            }
+            catch (Exception) { return ""; }
         }
 
         // ein Eintrag: Projekt mit Kobra-X-Vorlage + Profil bauen, per Kommandozeile slicen, G-Code auswerten
@@ -257,6 +294,7 @@ namespace DruckManager
                             if (z.Contains("[error]") && !z.Contains("calc_exclude_triangles") && !z.Contains("create it")) grund = z.Substring(z.LastIndexOf(']') + 1).Trim();
                     if (grund.Contains("::")) grund = grund.Substring(grund.LastIndexOf("::") + 2);
                     if (grund.Length > 90) grund = grund.Substring(0, 90) + " …";
+                    if (grund.Length == 0 && exitCode < 0) grund = "Slicer abgestürzt (Code " + exitCode + ")";
                     return "Fehler: Slicer hat keinen G-Code erzeugt" + (grund.Length > 0 ? " – " + grund : "");
                 }
                 if (gramm <= 0) return "Fehler: kein Gewicht im G-Code";

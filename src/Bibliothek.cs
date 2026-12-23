@@ -71,6 +71,7 @@ namespace DruckManager
         public bool VirtuellAus { get; set; }
         public bool Eigene171 { get; set; }
         public bool Grob1193 { get; set; }
+        public string FehlerSlicerVersion { get; set; }
         public bool Platten1195 { get; set; }
         public string FotoOrdner { get; set; }        // Filament-Fotos vom Handy
         public string GoogleVisionKey { get; set; }   // leer = Windows-Texterkennung
