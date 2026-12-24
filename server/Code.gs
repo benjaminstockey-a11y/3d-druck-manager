@@ -33,6 +33,7 @@ function doPost(e) {
     if (ev === 'a_setzen') return out(anfrageSetzen(d));
     if (ev === 'a_antwort') return out(anfrageAntworten(d));
     if (ev === 'ang_liste') return out({ ok: true, antworten: angAntwortenLesen() });
+    if (ev === 'ang_reg') return out(angLinks(d));
     if (ev === 'ang_gesehen') return out(angGesehen(d));
     return out({ ok: false, error: 'Unbekannte Anfrage.' });
   } catch (x) {
@@ -512,4 +513,12 @@ function angGesehen(d) {
   l.forEach(function (x) { if (ids.indexOf(x.id) >= 0) x.neu = false; });
   angAntwortenSchreiben(l);
   return { ok: true };
+}
+
+// Links fuer Versand ausserhalb von E-Mail (z. B. WhatsApp)
+function angLinks(d) {
+  if (!d.angebot || !d.angebot.nr) return { ok: false, error: 'Angebotsnummer fehlt.' };
+  const t = angebotRegistrieren(d.angebot, kurz(d.mail, 120));
+  const u = function (a) { return ANGEBOT_URL + '?t=' + t + '&a=' + a; };
+  return { ok: true, ja: u('ja'), nein: u('nein'), frage: u('frage') };
 }

@@ -939,7 +939,29 @@ namespace DruckManager
             tel = Eingabe(owner, "Per WhatsApp senden", "Handynummer des Kunden (leer = Kontakt in WhatsApp selbst wählen):", tel);
             if (tel == null) return;
             string nr = TelefonInternational(tel);
-            string text = Uri.EscapeDataString(Nachricht(a));
+            string roh = Nachricht(a);
+            if (!a.IstRechnung && LagerRef != null && LagerRef.ServerDa)
+            {
+                // Antwort-Links, damit die Antwort des Kunden im Programm ankommt
+                try
+                {
+                    Cursor.Current = Cursors.WaitCursor;
+                    var r = LagerRef.Server("ang_reg", new Dictionary<string, object> {
+                        { "angebot", new Dictionary<string, object> { { "nr", a.Nr }, { "name", a.KundeKurz }, { "summe", Fmt.Eur(a.Summe) } } },
+                        { "mail", MailAusKunde(a) ?? "" } });
+                    object ja, nein, frage;
+                    if (r.TryGetValue("ja", out ja) && r.TryGetValue("nein", out nein) && r.TryGetValue("frage", out frage))
+                    {
+                        string gruss = "\n\nViele Grüße";
+                        int gi = roh.LastIndexOf(gruss, StringComparison.Ordinal);
+                        string links = "\n\nSo können Sie antworten:\n✅ Angebot annehmen: " + ja + "\n❌ Ablehnen: " + nein + "\n❓ Frage stellen: " + frage;
+                        roh = gi >= 0 ? roh.Substring(0, gi) + links + roh.Substring(gi) : roh + links;
+                    }
+                }
+                catch (Exception) { }
+                finally { Cursor.Current = Cursors.Default; }
+            }
+            string text = Uri.EscapeDataString(roh);
             InZwischenablage(a.Pdf);
             bool ok = false;
             try { Process.Start(new ProcessStartInfo("whatsapp://send?" + (nr.Length > 0 ? "phone=" + nr + "&" : "") + "text=" + text) { UseShellExecute = true }); ok = true; } catch (Exception) { }
