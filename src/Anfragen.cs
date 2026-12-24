@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -155,9 +155,11 @@ namespace DruckManager
             details.Dock = DockStyle.Fill; dkInnen.Controls.Add(details); dk.Controls.Add(dkInnen);
             inhalt.Controls.Add(dk);
             t.SelectionChanged += (s, a) => { var x = Auswahl(); details.Text = x != null ? x.Details() : ""; };
-            t.CellDoubleClick += (s, a) => { if (a.RowIndex >= 0) Antworten(); };
+            t.CellDoubleClick += (s, a) => { if (a.RowIndex >= 0) Oeffnen(); };
+            details.DoubleClick += (s, a) => Oeffnen();
 
             Knopf("⟳  Abrufen", true, (s, a) => Laden(true));
+            Knopf("🔍  Öffnen", false, (s, a) => Oeffnen());
             Knopf("✉  Antworten", false, (s, a) => Antworten());
             Knopf("📄  Angebot erstellen", false, (s, a) => AngebotErstellen());
             Knopf("✓  Erledigt", false, (s, a) => StatusSetzen("erledigt"));
@@ -168,6 +170,51 @@ namespace DruckManager
                 StatusSetzen("loeschen");
             });
             AnfragenDienst.Geaendert += () => { if (IsHandleCreated) BeginInvoke(new Action(Zeigen)); };
+        }
+
+        // komplette Anfrage in einem eigenen, grossen Fenster lesen
+        void Oeffnen()
+        {
+            var x = Auswahl(); if (x == null) return;
+            using (var f = new Form())
+            {
+                f.Text = "Anfrage " + x.Nr + " – " + x.Name;
+                f.Icon = Programm.AppIcon();
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.Font = Design.Schrift(10f); f.BackColor = Design.Grund;
+                var scr = Screen.FromControl(this).WorkingArea;
+                f.ClientSize = new Size(Math.Min(820, scr.Width - 80), Math.Min(680, scr.Height - 80));
+                f.MinimumSize = new Size(480, 360);
+
+                var kopf = new Panel { Dock = DockStyle.Top, Height = 92, Padding = new Padding(20, 14, 20, 8), BackColor = Design.Flaeche };
+                var titel = new Label { Dock = DockStyle.Top, Height = 32, Font = Design.Fett(14f), ForeColor = Design.Text, Text = x.Name + (string.IsNullOrEmpty(x.Status) ? "" : "   ·   " + x.Status), AutoEllipsis = true };
+                var zeile = new Label { Dock = DockStyle.Top, Height = 40, ForeColor = Design.Leise, AutoEllipsis = true,
+                    Text = "Anfrage " + x.Nr + " vom " + x.Zeit.ToString("dd.MM.yyyy HH:mm") + "\r\n" + (string.IsNullOrEmpty(x.Kontakt) ? "kein Kontakt angegeben" : x.Kontakt) };
+                kopf.Controls.Add(zeile); kopf.Controls.Add(titel);
+
+                var fakten = new Label { Dock = DockStyle.Top, Height = 34, Padding = new Padding(20, 8, 20, 0), ForeColor = Design.Text, AutoEllipsis = true,
+                    Text = "Menge: " + (string.IsNullOrEmpty(x.Menge) ? "–" : x.Menge) + "     Farbe: " + (string.IsNullOrEmpty(x.Farbe) ? "–" : x.Farbe)
+                        + "     Bis wann: " + (string.IsNullOrEmpty(x.Termin) ? "–" : x.Termin) + "     Übergabe: " + (string.IsNullOrEmpty(x.Uebergabe) ? "–" : x.Uebergabe)
+                        + (x.Anhaenge > 0 ? "     Anhänge: " + x.Anhaenge + " (in der E-Mail)" : "") };
+
+                var rahmen = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 8, 20, 8), BackColor = Design.Grund };
+                var innen = new Panel { Dock = DockStyle.Fill, Padding = new Padding(14), BackColor = Design.Flaeche };
+                var text = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = true,
+                    BorderStyle = BorderStyle.None, BackColor = Design.Flaeche, ForeColor = Design.Text, Font = Design.Schrift(12f),
+                    Text = string.IsNullOrWhiteSpace(x.Was) ? "(keine Nachricht)" : x.Was.Replace("\r\n", "\n").Replace("\n", "\r\n") };
+                innen.Controls.Add(text); rahmen.Controls.Add(innen);
+
+                var unten = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 58, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(16, 10, 16, 10), BackColor = Design.Grund };
+                Func<string, bool, Button> b = (tx, haupt) => { var k = new Button { Text = tx, AutoSize = true, Height = 36, Margin = new Padding(6, 0, 0, 0), Padding = new Padding(10, 0, 10, 0) }; Design.Knopf(k, haupt); unten.Controls.Add(k); return k; };
+                var zu = b("Schließen", false); zu.Click += (s, a) => f.Close(); f.CancelButton = zu;
+                var ant = b("✉  Antworten", true); ant.Enabled = x.HatMail; ant.Click += (s, a) => { f.Close(); Antworten(); };
+                var ang = b("📄  Angebot erstellen", false); ang.Click += (s, a) => { f.Close(); AngebotErstellen(); };
+                var kop = b("Text kopieren", false); kop.Click += (s, a) => { try { Clipboard.SetText(x.Details()); kop.Text = "✓ Kopiert"; } catch (Exception) { } };
+
+                f.Controls.Add(rahmen); f.Controls.Add(fakten); f.Controls.Add(kopf); f.Controls.Add(unten);
+                f.Shown += (s, a) => { text.SelectionStart = 0; text.SelectionLength = 0; zu.Focus(); };
+                f.ShowDialog(this);
+            }
         }
 
         Anfrage Auswahl() { return t.CurrentRow != null ? t.CurrentRow.Tag as Anfrage : null; }
