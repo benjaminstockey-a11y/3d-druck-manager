@@ -60,6 +60,35 @@ namespace DruckManager
             return l;
         }
 
+        // Antworten der Kunden auf Angebote (Antwort-Seite): ins Angebot uebernehmen, neue zurueckgeben
+        public static List<string> KundenAntwortenAbholen(Lager lager)
+        {
+            var meldungen = new List<string>();
+            Dictionary<string, object> r;
+            try { r = lager.Server("ang_liste", null); } catch (Exception) { return meldungen; }
+            object o; if (!r.TryGetValue("antworten", out o) || !(o is object[])) return meldungen;
+            var ids = new List<object>();
+            foreach (var x in ((object[])o).Reverse())
+            {
+                var d = x as Dictionary<string, object>; if (d == null) continue;
+                object neu; if (!d.TryGetValue("neu", out neu) || !(neu is bool) || !(bool)neu) continue;
+                string nr = S(d, "nr"), aktion = S(d, "aktion"), text = S(d, "text"), name = S(d, "name");
+                var a = AngebotSpeicher.Alle().FirstOrDefault(y => string.Equals(y.Nr, nr, StringComparison.OrdinalIgnoreCase));
+                if (a != null)
+                {
+                    a.KundenAntwort = aktion; a.KundenText = text; a.KundenZeit = Ms(d, "zeit");
+                    if (aktion == "angenommen" && a.Status != "angenommen") a.Status = "angenommen";
+                    if (aktion == "abgelehnt" && string.IsNullOrEmpty(a.BezugNr)) a.Status = "abgelehnt";
+                    a.Geaendert = DateTime.Now;
+                    AngebotSpeicher.Speichern(a);
+                }
+                meldungen.Add((string.IsNullOrEmpty(name) ? "Kunde" : name) + " – Angebot " + nr + ": " + (aktion == "angenommen" ? "angenommen ✓" : aktion == "abgelehnt" ? "abgelehnt" : "Frage") + (text.Length > 0 ? " – " + text.Replace("\n", " ") : ""));
+                ids.Add(S(d, "id"));
+            }
+            if (ids.Count > 0) { try { lager.Server("ang_gesehen", new Dictionary<string, object> { { "ids", ids.ToArray() } }); } catch (Exception) { } }
+            return meldungen;
+        }
+
         public static void Setzen(Lager lager, string nr, string status, string hinweis = null)
         {
             var d = new Dictionary<string, object> { { "nr", nr }, { "status", status } };
@@ -67,9 +96,11 @@ namespace DruckManager
             lager.Server("a_setzen", d);
         }
 
-        public static void Antworten(Lager lager, string nr, string an, string betreff, string text, string pdf, bool kopie)
+        public static void Antworten(Lager lager, string nr, string an, string betreff, string text, string pdf, bool kopie, AngebotDaten mitKnoepfen = null)
         {
             var d = new Dictionary<string, object> { { "nr", nr ?? "" }, { "an", an }, { "betreff", betreff }, { "text", text }, { "kopie", kopie } };
+            if (mitKnoepfen != null)
+                d["angebot"] = new Dictionary<string, object> { { "nr", mitKnoepfen.Nr }, { "name", mitKnoepfen.KundeKurz }, { "summe", Fmt.Eur(mitKnoepfen.Summe) } };
             if (!string.IsNullOrEmpty(pdf) && File.Exists(pdf))
                 d["dateien"] = new object[] { new Dictionary<string, object> { { "name", Path.GetFileName(pdf) }, { "mime", "application/pdf" }, { "b64", Convert.ToBase64String(File.ReadAllBytes(pdf)) } } };
             lager.Server("a_antwort", d);
@@ -98,6 +129,10 @@ namespace DruckManager
                 if (cbDoc.Items.Count > 0) cbDoc.SelectedIndex = Math.Max(0, vi);
                 cAnh.Checked = vi >= 0; cAnh.Enabled = cbDoc.Enabled = docs.Count > 0;
                 f.Controls.Add(cAnh); f.Controls.Add(cbDoc); y += 34;
+                var cKnopf = new CheckBox { Left = 16, Top = y + 2, Width = 670, Text = "Antwort-Knöpfe für den Kunden (Angebot annehmen / ablehnen / Frage stellen)", Checked = true, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                f.Controls.Add(cKnopf); y += 30;
+                Action knopfSicht = () => { cKnopf.Enabled = cAnh.Checked && cbDoc.SelectedIndex >= 0 && !docs[cbDoc.SelectedIndex].IstRechnung; };
+                cAnh.CheckedChanged += (s, e) => knopfSicht(); cbDoc.SelectedIndexChanged += (s, e) => knopfSicht(); knopfSicht();
                 var cKopie = new CheckBox { Left = 16, Top = y + 2, Width = 420, Text = "Kopie an bens3dstudio@gmail.com", Checked = true, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
                 f.Controls.Add(cKopie);
                 var ok = new Button { Text = "✉  Senden", Left = 470, Top = y, Width = 110, Height = 32, Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
@@ -110,10 +145,11 @@ namespace DruckManager
                 {
                     if (!tAn.Text.Contains("@")) { MessageBox.Show(f, "Bitte eine E-Mail-Adresse eintragen.", Programm.Anzeige); return; }
                     string pdf = cAnh.Checked && cbDoc.SelectedIndex >= 0 ? docs[cbDoc.SelectedIndex].Pdf : null;
+                    AngebotDaten knoepfe = cKnopf.Enabled && cKnopf.Checked ? docs[cbDoc.SelectedIndex] : null;
                     ok.Enabled = false; ok.Text = "Sendet …"; f.UseWaitCursor = true;
                     try
                     {
-                        Antworten(lager, a != null ? a.Nr : null, tAn.Text.Trim(), tBet.Text.Trim(), tText.Text.Replace("\r\n", "\n"), pdf, cKopie.Checked);
+                        Antworten(lager, a != null ? a.Nr : null, tAn.Text.Trim(), tBet.Text.Trim(), tText.Text.Replace("\r\n", "\n"), pdf, cKopie.Checked, knoepfe);
                         gesendet = true; f.DialogResult = DialogResult.OK;
                     }
                     catch (Exception ex)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -766,6 +766,9 @@ namespace DruckManager
         public DateTime Leistungsdatum { get; set; }
         public string Steuernummer { get; set; }
         public DateTime BezahltAm { get; set; }
+        public string KundenAntwort { get; set; }  // angenommen, abgelehnt, frage (über die Antwort-Seite)
+        public string KundenText { get; set; }
+        public DateTime KundenZeit { get; set; }
         public bool IstRechnung { get { return Art == "Rechnung"; } }
         public DateTime Faellig { get { return Datum.Date.AddDays(Math.Max(1, Tage)); } }
         public bool Ueberfaellig { get { return IstRechnung && Status == "offen" && DateTime.Today > Faellig; } }

@@ -20,6 +20,8 @@ function doPost(e) {
     if (/^h_(check|foto)$/.test(ev)) return out(handy(d));
     if (ev === 'b_lesen') return out(bestandLesen(d));
     if (ev === 'anfrage') return out(anfrage(d));
+    if (ev === 'ang_info') return out(angebotInfo(d));
+    if (ev === 'ang_antwort') return out(angebotKundenAntwort(d));
     if (!d || d.key !== KEY) return out({ ok: false, error: 'Nicht berechtigt.' });
     if (ev === 'start') return out(start(d));
     if (ev === 'ergebnis') return out(ergebnis(d));
@@ -30,6 +32,8 @@ function doPost(e) {
     if (ev === 'a_liste') return out(anfragenListe());
     if (ev === 'a_setzen') return out(anfrageSetzen(d));
     if (ev === 'a_antwort') return out(anfrageAntworten(d));
+    if (ev === 'ang_liste') return out({ ok: true, antworten: angAntwortenLesen() });
+    if (ev === 'ang_gesehen') return out(angGesehen(d));
     return out({ ok: false, error: 'Unbekannte Anfrage.' });
   } catch (x) {
     return out({ ok: false, error: x.message });
@@ -414,6 +418,21 @@ function anfrageAntworten(d) {
   if (text.length < 2) return { ok: false, error: 'Bitte einen Text schreiben.' };
   const opt = { to: an, subject: betreff, body: text, name: "Ben's 3D Studio", replyTo: ANFRAGE_AN, bcc: d.kopie ? ANFRAGE_AN : undefined };
   if (!opt.bcc) delete opt.bcc;
+  // Angebot mit Antwort-Knöpfen (Annehmen / Ablehnen / Frage)
+  if (d.angebot && d.angebot.nr) {
+    const t = angebotRegistrieren(d.angebot, an);
+    const u = function (a) { return ANGEBOT_URL + '?t=' + t + '&a=' + a + '&s=' + encodeURIComponent(ScriptApp.getService().getUrl()); };
+    opt.body = text + '\n\n' + 'So können Sie auf das Angebot antworten:\n'
+      + 'Angebot annehmen:  ' + u('ja') + '\n'
+      + 'Angebot ablehnen:  ' + u('nein') + '\n'
+      + 'Frage stellen:     ' + u('frage') + '\n';
+    const esc = function (v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    const knopf = function (a, txt, farbe) { return '<a href="' + esc(u(a)) + '" style="display:inline-block;margin:4px 8px 4px 0;padding:12px 18px;border-radius:10px;background:' + farbe + ';color:#fff;text-decoration:none;font-weight:600;font-family:Segoe UI,Arial,sans-serif">' + txt + '</a>'; };
+    opt.htmlBody = '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;color:#0f172a">' + esc(text).replace(/\n/g, '<br>')
+      + '<div style="margin:22px 0 6px;font-weight:600">So können Sie auf das Angebot ' + esc(d.angebot.nr) + ' antworten:</div>'
+      + knopf('ja', '✓ Angebot annehmen', '#16a34a') + knopf('nein', 'Ablehnen', '#64748b') + knopf('frage', 'Frage stellen', '#2563eb')
+      + '<div style="color:#64748b;font-size:13px;margin-top:8px">Oder antworten Sie einfach auf diese E-Mail.</div></div>';
+  }
   const anh = [];
   (Array.isArray(d.dateien) ? d.dateien : []).slice(0, 3).forEach(function (f) {
     const b64 = String(f && f.b64 || '').replace(/\s/g, '');
@@ -425,5 +444,72 @@ function anfrageAntworten(d) {
     const l = anfragenLesen(), i = l.findIndex(function (a) { return a.nr === d.nr; });
     if (i >= 0) { l[i].status = 'beantwortet'; l[i].antwort = Date.now(); anfragenSchreiben(l); }
   }
+  return { ok: true };
+}
+
+
+// ------------------------------------------------------------------ Antworten des Kunden auf ein Angebot (Seite /angebot/)
+const ANGEBOT_URL = 'https://bens3dstudio.github.io/angebot/';
+
+function angListe() { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ang') || '[]'); }
+function angAntwortenLesen() { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ang_antw') || '[]'); }
+function angAntwortenSchreiben(l) {
+  while (JSON.stringify(l).length > 8500 && l.length > 1) l.pop();
+  PropertiesService.getScriptProperties().setProperty('ang_antw', JSON.stringify(l));
+}
+
+// beim Versand: geheimes Kennwort fuer den Link anlegen (die letzten 50 Angebote)
+function angebotRegistrieren(a, mail) {
+  const t = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 24);
+  const l = angListe().filter(function (x) { return x.nr !== kurz(a.nr, 40); });
+  l.unshift({ t: t, nr: kurz(a.nr, 40), name: kurz(a.name, 60), summe: kurz(a.summe, 30), mail: kurz(mail, 120), zeit: Date.now() });
+  while (JSON.stringify(l).length > 8500 && l.length > 1) l.pop();
+  PropertiesService.getScriptProperties().setProperty('ang', JSON.stringify(l.slice(0, 50)));
+  return t;
+}
+
+function angFinden(t) {
+  t = String(t || '').replace(/[^a-f0-9]/g, '').slice(0, 40);
+  if (t.length < 20) return null;
+  return angListe().filter(function (x) { return x.t === t; })[0] || null;
+}
+
+function angebotInfo(d) {
+  const a = angFinden(d.t);
+  if (!a) return { ok: false, error: 'Dieser Link ist nicht mehr gültig. Bitte antworten Sie einfach auf die E-Mail.' };
+  const fr = angAntwortenLesen().filter(function (x) { return x.nr === a.nr; })[0];
+  return { ok: true, nr: a.nr, name: String(a.name || '').split(' ')[0], summe: a.summe, letzte: fr ? fr.aktion : '' };
+}
+
+function angebotKundenAntwort(d) {
+  const a = angFinden(d.t);
+  if (!a) return { ok: false, error: 'Dieser Link ist nicht mehr gültig. Bitte antworten Sie einfach auf die E-Mail.' };
+  const aktion = ({ ja: 'angenommen', nein: 'abgelehnt', frage: 'frage' })[String(d.aktion || '')];
+  if (!aktion) return { ok: false, error: 'Unbekannte Antwort.' };
+  const text = kurz(d.text, 2000);
+  if (aktion === 'frage' && text.length < 3) return { ok: false, error: 'Bitte Ihre Frage eintragen.' };
+  const c = CacheService.getScriptCache(), k = 'ang_' + a.t, n = Number(c.get(k) || 0);
+  if (n >= 10) return { ok: false, error: 'Zu viele Antworten – bitte später erneut versuchen.' };
+  c.put(k, String(n + 1), 3600);
+
+  const l = angAntwortenLesen();
+  const id = Utilities.getUuid().slice(0, 8);
+  l.unshift({ id: id, nr: a.nr, name: a.name, mail: a.mail, aktion: aktion, text: text, zeit: Date.now(), neu: true });
+  angAntwortenSchreiben(l.slice(0, 60));
+
+  const was = aktion === 'angenommen' ? 'ANGENOMMEN' : aktion === 'abgelehnt' ? 'abgelehnt' : 'eine Frage';
+  try {
+    MailApp.sendEmail({ to: ANFRAGE_AN, subject: 'Angebot ' + a.nr + ': ' + (a.name || 'Kunde') + ' hat ' + (aktion === 'frage' ? 'eine Frage' : 'das Angebot ' + was),
+      body: (a.name || 'Der Kunde') + ' (' + (a.mail || '–') + ') hat auf Angebot ' + a.nr + (a.summe ? ' (' + a.summe + ')' : '') + ' geantwortet: ' + was + '\n\n' + (text || '(keine Nachricht)'),
+      name: "Ben's 3D Studio – Angebot", replyTo: a.mail || undefined });
+  } catch (x) { }
+  return { ok: true, aktion: aktion };
+}
+
+function angGesehen(d) {
+  const ids = Array.isArray(d.ids) ? d.ids.map(String) : [];
+  const l = angAntwortenLesen();
+  l.forEach(function (x) { if (ids.indexOf(x.id) >= 0) x.neu = false; });
+  angAntwortenSchreiben(l);
   return { ok: true };
 }

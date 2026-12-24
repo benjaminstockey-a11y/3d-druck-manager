@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -139,6 +139,13 @@ namespace DruckManager
                 {
                     try
                     {
+                        var kunden = AnfragenDienst.KundenAntwortenAbholen(lager);
+                        if (kunden.Count > 0)
+                            BeginInvokeSicher(() =>
+                            {
+                                string m = kunden[0];
+                                tray.ShowBalloonTip(15000, kunden.Count == 1 ? "Antwort auf ein Angebot" : kunden.Count + " Antworten auf Angebote", m.Length > 200 ? m.Substring(0, 200) + " …" : m, ToolTipIcon.Info);
+                            });
                         var l = AnfragenDienst.Abrufen(lager);
                         var gesehen = new HashSet<string>((bib.Einst.AnfragenGesehen ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries));
                         var neu = l.Where(x => x.Status == "neu" && !gesehen.Contains(x.Nr)).ToList();

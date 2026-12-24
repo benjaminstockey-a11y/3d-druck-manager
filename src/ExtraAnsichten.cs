@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -435,6 +435,7 @@ namespace DruckManager
             t.Columns.Add(Spalte("ueb", "Übergabe", 70, false));
             t.Columns.Add(Spalte("summe", "Summe", 60, true));
             t.Columns.Add(Spalte("status", "Status", 80, false));
+            t.Columns.Add(Spalte("kantw", "Kunde sagt", 150, false));
             t.CellDoubleClick += (s, a) => { if (a.RowIndex >= 0) BearbeitenAuswahl(); };
             inhalt.Controls.Add(Karte(t));
             Knopf("✎  Bearbeiten", true, (s, a) => BearbeitenAuswahl());
@@ -507,8 +508,11 @@ namespace DruckManager
             {
                 string pos = string.Join(", ", (x.Posten ?? new List<AngebotPosten>()).Select(p => (p.Menge > 1 ? p.Menge + "× " : "") + p.Text));
                 string st = !string.IsNullOrEmpty(x.BezugNr) ? "●+Rechnung " + x.BezugNr : x.Status == "angenommen" ? "●+angenommen" : x.Status == "abgelehnt" ? "●!abgelehnt" : "●~offen";
-                int i = t.Rows.Add(x.Nr, x.Datum.ToString("dd.MM.yy"), x.KundeKurz, pos, x.Lieferung == "abholung" ? "Abholung" : x.Lieferung == "versand" ? "Versand" : x.Lieferung == "liefern" ? "Lieferung" : "–", Fmt.Eur(x.Summe), st);
+                string ka = string.IsNullOrEmpty(x.KundenAntwort) ? "" : (x.KundenAntwort == "angenommen" ? "✓ angenommen" : x.KundenAntwort == "abgelehnt" ? "✗ abgelehnt" : "? Frage")
+                    + (x.KundenZeit > DateTime.MinValue ? " " + x.KundenZeit.ToString("dd.MM.") : "") + (string.IsNullOrEmpty(x.KundenText) ? "" : ": " + x.KundenText.Replace("\n", " "));
+                int i = t.Rows.Add(x.Nr, x.Datum.ToString("dd.MM.yy"), x.KundeKurz, pos, x.Lieferung == "abholung" ? "Abholung" : x.Lieferung == "versand" ? "Versand" : x.Lieferung == "liefern" ? "Lieferung" : "–", Fmt.Eur(x.Summe), st, ka);
                 t.Rows[i].Tag = x;
+                if (!string.IsNullOrEmpty(x.KundenText)) t.Rows[i].Cells[7].ToolTipText = x.KundenText;
                 if (x.Nr == merk) t.CurrentCell = t.Rows[i].Cells[0];
             }
             var offen = alle.Where(x => x.Status != "angenommen" && x.Status != "abgelehnt").ToList();
