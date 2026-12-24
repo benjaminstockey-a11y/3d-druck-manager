@@ -446,6 +446,15 @@ namespace DruckManager
                     Posten = new List<AngebotPosten> { new AngebotPosten { Text = "Neue Position", Menge = 1, Preis = 0 } } };
                 Angebot.Bearbeiten(FindForm(), bib, lager, d, true); Aktualisieren();
             });
+            Knopf("⟳  Antworten abholen", false, (s, a) =>
+            {
+                if (!lager.ServerDa) { MessageBox.Show(this, "Dafür wird der eigene Google-Server gebraucht.", "Angebote"); return; }
+                Cursor = Cursors.WaitCursor;
+                List<string> m;
+                try { m = AnfragenDienst.KundenAntwortenAbholen(lager); } finally { Cursor = Cursors.Default; }
+                Aktualisieren();
+                MessageBox.Show(this, m.Count == 0 ? "Keine neuen Antworten von Kunden." : string.Join("\r\n", m), "Angebote");
+            });
             Knopf("📄  PDF öffnen", false, (s, a) =>
             {
                 var x = Auswahl(); if (x == null) return;

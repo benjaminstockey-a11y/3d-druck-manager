@@ -129,11 +129,11 @@ namespace DruckManager
             // neue oder geaenderte Sorte (Handy, Foto, "Neue Sorte", Bearbeiten): Shops und Preis gleich holen
             var preisNeu = new Timer { Interval = 2500 };
             preisNeu.Tick += (s, a) => { preisNeu.Stop(); PreisAbruf.Anstossen(lager, false); };
-            // Kundenanfragen alle 10 Minuten abholen, bei neuen eine Meldung
+            // Kundenanfragen und Angebots-Antworten alle 2 Minuten abholen, bei neuen eine Meldung
             var anfTimer = new Timer { Interval = 15000 };
             anfTimer.Tick += (s, a) =>
             {
-                anfTimer.Interval = 10 * 60 * 1000;
+                anfTimer.Interval = 2 * 60 * 1000;
                 if (!lager.ServerDa) return;
                 new System.Threading.Thread(() =>
                 {
@@ -144,6 +144,7 @@ namespace DruckManager
                             BeginInvokeSicher(() =>
                             {
                                 string m = kunden[0];
+                                if (angAnsicht != null && angAnsicht.Visible) angAnsicht.Aktualisieren();
                                 tray.ShowBalloonTip(15000, kunden.Count == 1 ? "Antwort auf ein Angebot" : kunden.Count + " Antworten auf Angebote", m.Length > 200 ? m.Substring(0, 200) + " …" : m, ToolTipIcon.Info);
                             });
                         var l = AnfragenDienst.Abrufen(lager);
