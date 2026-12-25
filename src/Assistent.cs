@@ -14,7 +14,7 @@ namespace DruckManager
     public class AssistentTeil
     {
         public Eintrag E; public int Stueck = 1, Vorgabe; public bool Dabei = true, Gemessen, ZuGross;
-        public DruckerStand Drucker; public GeladenesFilament Filament; public bool FilamentFest;   // Fest = vom Benutzer gewaehlt
+        public DruckerStand Drucker; public GeladenesFilament Filament; public bool FilamentFest, DruckerFest;   // Fest = vom Benutzer gewaehlt
         public Profil Profil; public bool ProfilFest; public bool Stuetzen, Rand;
         public string Fehler, Warum = "", Warnung = "";
         public double Auflage;       // Flaeche in mm², die auf dem Bett liegt
@@ -163,11 +163,13 @@ namespace DruckManager
 
                 var moeglich = drucker.Where(d => Passt(t, d)).ToList();
                 if (moeglich.Count == 0) { t.ZuGross = true; t.Fehler = string.Format("Zu groß ({0:0} × {1:0} × {2:0} mm)", t.SX, t.SY, t.SZ); continue; }
+                if (t.DruckerFest && (!moeglich.Contains(t.Drucker) || t.Drucker.Filamente.Count == 0)) { t.DruckerFest = t.FilamentFest = false; t.Warnung += "Passt nicht auf den gewählten Drucker, neu zugeordnet. "; }
                 if (t.FilamentFest && !moeglich.Contains(t.Drucker)) { t.FilamentFest = false; t.Warnung += "Passt nicht auf den gewählten Drucker, neu zugeordnet. "; }
                 if (!t.FilamentFest)
                 {
                     double best = double.MinValue; bool farbeOk = false;
-                    foreach (var d in moeglich) foreach (var f in d.Filamente)
+                    var auswahl = t.DruckerFest ? new List<DruckerStand> { t.Drucker } : moeglich;
+                    foreach (var d in auswahl) foreach (var f in d.Filamente)
                     {
                         double p = MaterialPunkte(f.Material, art, aussen) - last[d] * 0.8 + (genutzt.Contains(f) ? 3 : 0);
                         bool fo = farben.Any(x => Farben.Abstand(x, Farben.Wert(f.Farbe)) < 60);
@@ -183,7 +185,7 @@ namespace DruckManager
                     if (t.E.Gut != null && !wieder) t.Warnung += "Zuletzt gut mit " + t.E.Gut.Material + ", jetzt " + t.Filament.Material + ". ";
                     warum.Add(wieder ? "wieder " + t.Filament.Material : wunsch != null && mat.StartsWith(wunsch) ? wunsch + " steht im Namen" : mat.Contains("PETG") ? (aussen ? "PETG: hält Wärme und Wetter aus" : "PETG: zäher als PLA") : mat.Contains("PLA") ? "PLA: saubere Oberfläche, einfach zu drucken" : t.Filament.Material);
                     if (farbeOk) warum.Add("Farbe aus dem Namen");
-                    if (moeglich.Count < drucker.Count) warum.Add("passt nur auf den " + moeglich[0].Name);
+                    if (t.DruckerFest) warum.Add("Drucker von dir gewählt"); else if (moeglich.Count < drucker.Count) warum.Add("passt nur auf den " + moeglich[0].Name);
                     if (farben.Count > 0 && !farbeOk) t.Warnung += "Die Farbe aus dem Namen ist nicht geladen. ";
                     if (aussen && mat.Contains("PLA")) t.Warnung += "Für draußen wäre PETG besser, ist aber nicht geladen. ";
                     if (wunsch != null && !mat.StartsWith(wunsch)) t.Warnung += wunsch + " ist nicht geladen. ";

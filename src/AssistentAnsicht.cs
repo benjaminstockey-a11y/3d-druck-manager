@@ -35,12 +35,13 @@ namespace DruckManager
             t.Columns.Add(new DataGridViewCheckBoxColumn { Name = "an", HeaderText = "", FillWeight = 22, SortMode = DataGridViewColumnSortMode.NotSortable });
             t.Columns.Add(Spalte("name", "Modell", 150, false));
             t.Columns.Add(Spalte("stk", "Stück", 36, true, false));
-            t.Columns.Add(new DataGridViewComboBoxColumn { Name = "fil", HeaderText = "Drucker und Filament", FillWeight = 160, FlatStyle = FlatStyle.Flat, SortMode = DataGridViewColumnSortMode.NotSortable, DisplayStyle = DataGridViewComboBoxDisplayStyle.ComboBox });
+            t.Columns.Add(new DataGridViewComboBoxColumn { Name = "drucker", HeaderText = "Drucker", FillWeight = 80, FlatStyle = FlatStyle.Flat, SortMode = DataGridViewColumnSortMode.NotSortable, DisplayStyle = DataGridViewComboBoxDisplayStyle.ComboBox });
+            t.Columns.Add(new DataGridViewComboBoxColumn { Name = "fil", HeaderText = "Filament", FillWeight = 160, FlatStyle = FlatStyle.Flat, SortMode = DataGridViewColumnSortMode.NotSortable, DisplayStyle = DataGridViewComboBoxDisplayStyle.ComboBox });
             t.Columns.Add(new DataGridViewComboBoxColumn { Name = "profil", HeaderText = "Profil", FillWeight = 78, FlatStyle = FlatStyle.Flat, SortMode = DataGridViewColumnSortMode.NotSortable, DisplayStyle = DataGridViewComboBoxDisplayStyle.ComboBox });
             t.Columns.Add(Spalte("einst", "Einstellungen", 175, false));
             t.Columns.Add(Spalte("warum", "Warum", 260, false));
             // feste Breiten fuer kurze Spalten, der Rest teilt sich den Platz; Begruendung darf umbrechen
-            foreach (var kv in new Dictionary<string, int> { { "an", 44 }, { "stk", 60 }, { "profil", 110 }, { "fil", 270 } }) { t.Columns[kv.Key].AutoSizeMode = DataGridViewAutoSizeColumnMode.None; t.Columns[kv.Key].Width = kv.Value; }
+            foreach (var kv in new Dictionary<string, int> { { "an", 44 }, { "stk", 60 }, { "profil", 110 }, { "drucker", 140 }, { "fil", 200 } }) { t.Columns[kv.Key].AutoSizeMode = DataGridViewAutoSizeColumnMode.None; t.Columns[kv.Key].Width = kv.Value; }
             foreach (var kv in new Dictionary<string, float> { { "name", 100 }, { "einst", 110 }, { "warum", 210 } }) { t.Columns[kv.Key].FillWeight = kv.Value; t.Columns[kv.Key].DefaultCellStyle.WrapMode = DataGridViewTriState.True; }
             t.RowTemplate.Height = 46;
             // Auswahlfelder klappen mit einem Klick auf
@@ -110,10 +111,10 @@ namespace DruckManager
         {
             foreach (var x in teile)
             {
-                if (x.Drucker == null || daten == null) { x.Drucker = null; x.Filament = null; x.FilamentFest = false; continue; }
+                if (x.Drucker == null || daten == null) { x.Drucker = null; x.Filament = null; x.FilamentFest = x.DruckerFest = false; continue; }
                 var d = daten.Drucker.FirstOrDefault(y => y.Name == x.Drucker.Name);
                 var f = d == null ? null : d.Filamente.FirstOrDefault(y => Gleich(y, x.Filament));
-                x.Drucker = d; x.Filament = f; if (f == null) x.FilamentFest = false;
+                x.Drucker = d; x.Filament = f; if (d == null) x.DruckerFest = false; if (f == null) x.FilamentFest = false;
             }
         }
         static bool Gleich(GeladenesFilament a, GeladenesFilament b) { return a != null && b != null && a.Nummer == b.Nummer && a.Preset == b.Preset && a.Farbe == b.Farbe && a.Platz == b.Platz; }
@@ -135,24 +136,36 @@ namespace DruckManager
             Fuellen(); Knoepfe();
         }
 
-        static string FilText(DruckerStand d, GeladenesFilament f) { return d.Name + " · " + (f.Platz.Length > 0 ? f.Platz : "Filament " + f.Nummer) + " · " + f.Text; }
+        const string AUTO = "Automatisch";
+        static string FilText(DruckerStand d, GeladenesFilament f) { return d.Name + " · " + PlatzText(f); }
+        static string PlatzText(GeladenesFilament f) { return (f.Platz.Length > 0 ? f.Platz : "Filament " + f.Nummer) + " · " + f.Text; }
 
         void Fuellen()
         {
             fuellt = true;
             try
             {
-                var fc = (DataGridViewComboBoxColumn)t.Columns["fil"]; var pc = (DataGridViewComboBoxColumn)t.Columns["profil"];
-                t.Rows.Clear(); fc.Items.Clear(); pc.Items.Clear();
-                fc.Items.Add("–"); pc.Items.Add("–");
-                if (daten != null) foreach (var d in daten.Drucker) foreach (var f in d.Filamente) { string s = FilText(d, f); if (!fc.Items.Contains(s)) fc.Items.Add(s); }
+                var fc = (DataGridViewComboBoxColumn)t.Columns["fil"]; var pc = (DataGridViewComboBoxColumn)t.Columns["profil"]; var dc = (DataGridViewComboBoxColumn)t.Columns["drucker"];
+                t.Rows.Clear(); fc.Items.Clear(); pc.Items.Clear(); dc.Items.Clear();
+                fc.Items.Add("–"); dc.Items.Add("–"); pc.Items.Add("–");
                 foreach (var p in Profil.Alle) pc.Items.Add(p.Name.Split(' ')[0]);
                 foreach (var x in teile)
                 {
                     bool gut = x.Fehler == null && x.Filament != null;
-                    int i = t.Rows.Add(x.Dabei && x.Fehler == null, x.E.Name, x.Stueck, gut ? FilText(x.Drucker, x.Filament) : "–", gut && x.Profil != null ? x.Profil.Name.Split(' ')[0] : "–", gut ? x.Einstellungen : "",
+                    int i = t.Rows.Add(x.Dabei && x.Fehler == null, x.E.Name, x.Stueck, "–", "–", gut && x.Profil != null ? x.Profil.Name.Split(' ')[0] : "–", gut ? x.Einstellungen : "",
                         x.Fehler != null ? "⚠ " + x.Fehler : x.Warnung.Length > 0 ? "⚠ " + x.Warnung + x.Warum : x.Warum);
                     var r = t.Rows[i]; r.Tag = x;
+                    if (gut)
+                    {
+                        // Vorschlag heisst "Auto: …", damit auch derselbe Drucker bewusst festgelegt werden kann
+                        var dz = (DataGridViewComboBoxCell)r.Cells["drucker"]; string auto = x.DruckerFest ? AUTO : "Auto: " + x.Drucker.Name;
+                        dz.Items.Add(auto); foreach (var d in daten.Drucker) if (d.Filamente.Count > 0) dz.Items.Add(d.Name);
+                        dz.Value = x.DruckerFest ? x.Drucker.Name : auto;
+                        // nur zeigen, was im gewaehlten Drucker geladen ist
+                        var fz = (DataGridViewComboBoxCell)r.Cells["fil"];
+                        foreach (var f in x.Drucker.Filamente) if (!fz.Items.Contains(PlatzText(f))) fz.Items.Add(PlatzText(f));
+                        fz.Value = PlatzText(x.Filament);
+                    }
                     if (x.Fehler != null) { r.ReadOnly = true; r.DefaultCellStyle.ForeColor = Design.Leise; }
                     if (x.Fehler != null || x.Warnung.Length > 0) r.Cells["warum"].Style.ForeColor = Design.Orange;
                     r.Cells["warum"].ToolTipText = Convert.ToString(r.Cells["warum"].Value); r.Cells["einst"].ToolTipText = x.Einstellungen + "\nTemperatur und Geschwindigkeit kommen aus dem Anycubic-Profil des Filaments."; r.Cells["name"].ToolTipText = x.E.Name;
@@ -186,10 +199,16 @@ namespace DruckManager
             {
                 var p = Profil.Alle.FirstOrDefault(y => y.Name.Split(' ')[0] == Convert.ToString(w)); x.ProfilFest = p != null; if (p != null) x.Profil = p;
             }
+            else if (spalte == "drucker")
+            {
+                // "Automatisch" gibt Drucker und Filament wieder frei
+                var d = daten.Drucker.FirstOrDefault(y => y.Name == Convert.ToString(w));
+                x.DruckerFest = d != null; x.FilamentFest = false; if (d != null) x.Drucker = d;
+            }
             else if (spalte == "fil")
             {
                 x.FilamentFest = false;
-                foreach (var d in daten.Drucker) foreach (var f in d.Filamente) if (FilText(d, f) == Convert.ToString(w)) { x.Drucker = d; x.Filament = f; x.FilamentFest = true; }
+                if (x.Drucker != null) foreach (var f in x.Drucker.Filamente) if (PlatzText(f) == Convert.ToString(w)) { x.Filament = f; x.FilamentFest = true; break; }
             }
             else return;
             BeginInvoke(new Action(Zuordnen));
@@ -206,7 +225,7 @@ namespace DruckManager
             unter.Text = lesefehler != null ? "Die geladenen Filamente konnten nicht gelesen werden."
                 : teile.Count == 0 ? "Die Druck-Warteschlange ist leer. Unter „Modelle“ mit Rechtsklick vormerken oder ein angenommenes Angebot übernehmen."
                 : !bestaetigt ? "Prüfe zuerst, ob die angezeigten Filamente wirklich in den Druckern sind. Vorher wird nicht geslict."
-                : n == 0 ? "Kein Modell ausgewählt." : n + (n == 1 ? " Modell bereit." : " Modelle bereit.") + " Filament und Profil kannst du in der Tabelle noch ändern.";
+                : n == 0 ? "Kein Modell ausgewählt." : n + (n == 1 ? " Modell bereit." : " Modelle bereit.") + " Drucker, Filament und Profil kannst du in der Tabelle noch ändern.";
         }
 
         AssistentProjekt Gewaehlt() { return tp.CurrentRow != null ? tp.CurrentRow.Tag as AssistentProjekt : null; }
