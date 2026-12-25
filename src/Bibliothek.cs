@@ -30,6 +30,8 @@ namespace DruckManager
         public bool Favorit { get; set; }
         public int ProPlatte { get; set; }        // wie viele gleiche Teile liegen auf der Druckplatte (0/1 = eins)
         [ScriptIgnore] public int Platte { get { return Math.Max(1, ProPlatte); } }
+        public Bewaehrt Gut { get; set; }         // Einstellungen, mit denen der Druck gut geworden ist
+        public Fehlschlag Schlecht { get; set; }  // letzter Fehldruck
         public string Schlagworte { get; set; }  // durch Leerzeichen/Komma getrennt
 
         [ScriptIgnore] public string Name { get { return Path.GetFileName(Datei); } }
@@ -98,6 +100,10 @@ namespace DruckManager
         public bool AngebotTechnik { get; set; }      // Filament/Druckzeit im Angebot zeigen
         public string BestandToken { get; set; }      // geheimer Lese-Schluessel fuer die Handy-Bestandsseite
         public bool Bereinigt150 { get; set; }
+
+        public double DruckStdTag { get; set; }       // Liefertermin: Druckstunden je Tag und Drucker
+        public double TerminPuffer { get; set; }      // Liefertermin: Reserve in Tagen
+        public Einstellungen() { DruckStdTag = 10; TerminPuffer = 1; }
 
         public static Einstellungen Standard()
         {

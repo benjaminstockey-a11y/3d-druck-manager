@@ -15,10 +15,11 @@ namespace DruckManager
     {
         readonly Lager lager; readonly Bibliothek bib;
         readonly DataGridView t, tp; readonly FilamentTafel tafel;
-        readonly Button bOk, bLos, bAuf, bNeu, bAng;
-        SlicerDaten daten; bool bestaetigt, laeuft, fuellt; string lesefehler;
+        readonly Button bOk, bLos, bAuf, bNeu, bAng, bGut, bSchlecht, bWeg;
+        SlicerDaten daten; bool bestaetigt, laeuft, fuellt, geladen; string lesefehler;
         List<AssistentTeil> teile = new List<AssistentTeil>();
-        List<AssistentProjekt> projekte = new List<AssistentProjekt>();
+        List<AssistentProjekt> projekte = new List<AssistentProjekt>();   // bleiben stehen, bis sie abgehakt sind
+        public Action<AssistentProjekt, Filament, bool> Gebucht;          // nach dem Abhaken: Projekt, Sorte aus dem Lager (oder null), gelungen
 
         public AssistentAnsicht(Lager l, Bibliothek b) : base("Assistent")
         {
@@ -64,7 +65,17 @@ namespace DruckManager
             tp.SelectionChanged += (s, a) => { if (!fuellt) Knoepfe(); };
 
             var oben = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 10, 14) }; oben.Controls.Add(t);
-            var unten = new RundPanel { Dock = DockStyle.Bottom, Height = 190, Padding = new Padding(10, 10, 10, 14) }; unten.Controls.Add(tp);
+            var unten = new RundPanel { Dock = DockStyle.Bottom, Height = 234, Padding = new Padding(10, 10, 10, 10) }; unten.Controls.Add(tp);
+            var fuss = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(4, 8, 0, 0), BackColor = Design.Flaeche, WrapContents = false };
+            Func<string, bool, Action, Button> fk = (s, haupt, a) =>
+            {
+                var b2 = new Button { Text = s, AutoSize = true, Height = 32, Padding = new Padding(10, 0, 10, 0), Margin = new Padding(0, 0, 8, 0), UseMnemonic = false };
+                Design.Knopf(b2, haupt); b2.Click += (x, y) => a(); fuss.Controls.Add(b2); return b2;
+            };
+            bGut = fk("✓  Gedruckt", true, () => Abhaken(true));
+            bSchlecht = fk("✗  Hat nicht geklappt", false, () => Abhaken(false));
+            bWeg = fk("Aus der Liste nehmen", false, Verwerfen);
+            unten.Controls.Add(fuss);
             inhalt.Controls.Add(oben); inhalt.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 12, BackColor = Design.Grund }); inhalt.Controls.Add(unten);
             inhalt.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 12, BackColor = Design.Grund }); inhalt.Controls.Add(tafel);
         }
@@ -72,6 +83,7 @@ namespace DruckManager
         public override void Aktualisieren()
         {
             if (laeuft) return;
+            if (!geladen) { geladen = true; projekte = lager.OffeneDrucke.Select(x => x.AlsProjekt(bib)).Where(x => x != null).ToList(); }
             Einlesen();
             var alt = teile; teile = new List<AssistentTeil>();
             foreach (var v in lager.Warteschlange)
@@ -158,7 +170,7 @@ namespace DruckManager
             {
                 bool knapp = false; string best = p.Geslict ? Assistent.BestandText(lager, p, out knapp) : "";
                 int i = tp.Rows.Add(p.Titel, FilText(p.Drucker, p.Filament), p.Platten, p.Geslict ? Fmt.Zeit(p.Sekunden) : "–", p.Geslict ? Fmt.Gramm(p.Gramm) : "–", knapp ? "⚠ " + best : best,
-                    p.Fehler != null ? "●!" + p.Fehler : p.Geslict ? "●+bereit" : "●~wird vorbereitet …");
+                    p.Fehler != null ? "●!" + p.Fehler : p.Geslict ? "●+bereit seit " + (p.Zeit.Date == DateTime.Today ? p.Zeit.ToString("HH:mm") : p.Zeit.ToString("dd.MM. HH:mm")) : "●~wird vorbereitet …");
                 tp.Rows[i].Tag = p; if (knapp) tp.Rows[i].Cells["best"].Style.ForeColor = Design.Orange;
                 tp.Rows[i].Cells["status"].ToolTipText = p.Fehler ?? ""; tp.Rows[i].Cells["name"].ToolTipText = string.Join("\n", p.Teile.Select(x => x.Stueck + " × " + x.E.Name));
             }
@@ -188,7 +200,7 @@ namespace DruckManager
             int n = teile.Count(x => x.Dabei && x.Fehler == null && x.Filament != null);
             bOk.Enabled = !laeuft && daten != null && !bestaetigt; bOk.Text = bestaetigt ? "✓  Filamente bestätigt" : "1  Filamente stimmen";
             bLos.Enabled = !laeuft && bestaetigt && n > 0; bNeu.Enabled = bAng.Enabled = !laeuft;
-            var p = Gewaehlt(); bAuf.Enabled = !laeuft && p != null && p.Geslict;
+            var p = Gewaehlt(); bAuf.Enabled = bGut.Enabled = bSchlecht.Enabled = !laeuft && p != null && p.Geslict; bWeg.Enabled = !laeuft && p != null;
             t.Enabled = !laeuft; tafel.Bestaetigt = bestaetigt;
             if (laeuft) return;
             unter.Text = lesefehler != null ? "Die geladenen Filamente konnten nicht gelesen werden."
@@ -211,7 +223,9 @@ namespace DruckManager
                 MessageBox.Show(this, "Die geladenen Filamente haben sich geändert. Die Vorschläge sind angepasst – bitte prüfen und noch einmal bestätigen.", Programm.Anzeige); return;
             }
             var l = Assistent.Buendeln(teile); if (l.Count == 0) return;
-            projekte = l; laeuft = true; var d = daten;
+            // noch nicht abgehakte Projekte bleiben; neu vorbereitete Modelle ersetzen ihr altes Projekt
+            projekte = projekte.Where(p => p.Geslict && !p.Teile.All(x => l.Any(q => q.Teile.Any(y => y.E == x.E)))).Concat(l).ToList();
+            laeuft = true; var d = daten;
             fuellt = true; ProjekteFuellen(); fuellt = false; Knoepfe(); unter.Text = "Druckprojekte werden vorbereitet …";
             Im(() =>
             {
@@ -225,9 +239,12 @@ namespace DruckManager
                 }
             }, () =>
             {
+                // eigene Kopie: spaetere Aenderungen in der Tabelle duerfen das fertige Projekt nicht veraendern
+                projekte = projekte.Select(p => p.Geslict && l.Contains(p) ? OffenerDruck.Von(p).AlsProjekt(bib) ?? p : p).ToList(); Merken();
+                fuellt = true; ProjekteFuellen(); fuellt = false;
                 laeuft = false; bestaetigt = false; Knoepfe();   // naechstes Slicen: Filamente erneut pruefen
                 int ok = l.Count(p => p.Geslict);
-                unter.Text = ok == l.Count ? "Fertig. Projekt unten auswählen und „Im Slicer öffnen“, dort slicen und den Druck starten."
+                unter.Text = ok == l.Count ? "Fertig. Projekt unten auswählen und „Im Slicer öffnen“, dort slicen und den Druck starten. Danach hier „✓ Gedruckt“."
                     : ok + " von " + l.Count + " Projekten fertig. Bei den anderen steht der Grund unten in der Spalte „Status“.";
             });
         }
@@ -235,8 +252,28 @@ namespace DruckManager
         void Oeffnen()
         {
             var p = Gewaehlt(); if (p == null || !p.Geslict || laeuft) return;
+            if (!File.Exists(p.Datei)) { MessageBox.Show(this, "Die Projektdatei gibt es nicht mehr. Bitte das Modell neu vorbereiten.", Programm.Anzeige); return; }
             try { Slicer.Oeffne(bib.Einst, new[] { p.Datei }, true); unter.Text = "Im Slicer geöffnet: " + p.Titel + ". Beim Drucken " + p.Drucker.Name + (p.Filament.Platz.Length > 0 ? " und " + p.Filament.Platz : "") + " (" + p.Filament.Text + ") wählen."; }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, Programm.Anzeige); }
+        }
+
+        void Merken() { lager.OffeneDrucke = projekte.Where(p => p.Geslict).Select(OffenerDruck.Von).ToList(); lager.Speichern(); }
+
+        void Abhaken(bool gut)
+        {
+            var p = Gewaehlt(); if (p == null || !p.Geslict || laeuft) return;
+            Filament sorte; if (!Abschluss.Dialog(FindForm(), bib, lager, p, gut, out sorte)) return;
+            if (gut) projekte.Remove(p);   // bei einem Fehldruck bleibt das Projekt fuer den naechsten Versuch
+            Merken(); bib.Speichern(); lager.HistorieMelden();
+            if (Gebucht != null) Gebucht(p, sorte, gut);
+            Aktualisieren();
+        }
+
+        void Verwerfen()
+        {
+            var p = Gewaehlt(); if (p == null || laeuft) return;
+            if (p.Geslict && MessageBox.Show(this, "„" + p.Titel + "“ aus der Liste nehmen?\n\nEs wird nichts gebucht, der Auftrag bleibt in der Warteschlange.", Programm.Anzeige, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            projekte.Remove(p); Merken(); fuellt = true; ProjekteFuellen(); fuellt = false; Knoepfe();
         }
 
         void AngebotWaehlen()

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -98,6 +98,7 @@ namespace DruckManager
         public string LetzteSorte { get; set; }
         public List<Druck> Drucke { get; set; }
         public List<Vormerkung> Warteschlange { get; set; }
+        public List<OffenerDruck> OffeneDrucke { get; set; }
         public List<Wartung> Wartungen { get; set; }
         public string LetzterDrucker { get; set; }
         public double StundenKobraX { get; set; }       // Druckstunden vor Beginn der Historie
@@ -169,6 +170,7 @@ namespace DruckManager
         public Lager(Bibliothek b) { bib = b; }
 
         public List<Druck> Drucke = new List<Druck>();
+        public List<OffenerDruck> OffeneDrucke = new List<OffenerDruck>();   // vorbereitet, noch nicht abgehakt
         public List<Vormerkung> Warteschlange = new List<Vormerkung>();
         public List<Wartung> Wartungen = Wartung.Standard();
         public string LetzterDrucker = Wartung.DruckerListe[0];
@@ -199,6 +201,7 @@ namespace DruckManager
                 foreach (var t in d.Teile ?? new List<Teil>()) Teile.Add(t);
                 LetzteSorte = d.LetzteSorte ?? "";
                 Drucke = d.Drucke ?? new List<Druck>();
+                OffeneDrucke = d.OffeneDrucke ?? new List<OffenerDruck>();
                 Warteschlange = d.Warteschlange ?? new List<Vormerkung>();
                 if (d.Wartungen != null && d.Wartungen.Count > 0) Wartungen = d.Wartungen;
                 LetzterDrucker = d.LetzterDrucker ?? Wartung.DruckerListe[0];
@@ -216,7 +219,7 @@ namespace DruckManager
                 {
                     Directory.CreateDirectory(Bibliothek.DatenOrdner);
                     var d = new LagerDatei { Filamente = Filamente.ToList(), Teile = Teile.ToList(), LetzteSorte = LetzteSorte,
-                        Drucke = Drucke.ToList(), Warteschlange = Warteschlange.ToList(), Wartungen = Wartungen.ToList(), LetzterDrucker = LetzterDrucker,
+                        Drucke = Drucke.ToList(), Warteschlange = Warteschlange.ToList(), OffeneDrucke = OffeneDrucke.ToList(), Wartungen = Wartungen.ToList(), LetzterDrucker = LetzterDrucker,
                         StundenKobraX = StundenKobraX, StundenKobra3 = StundenKobra3 };
                     string tmp = Datei + ".tmp";
                     File.WriteAllText(tmp, Js().Serialize(d), Encoding.UTF8);

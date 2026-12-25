@@ -37,7 +37,7 @@ namespace DruckManager
         public DruckerStand Drucker; public GeladenesFilament Filament; public string Schicht;
         public List<AssistentTeil> Teile = new List<AssistentTeil>();
         public string Datei, Fehler, Warnung = "";
-        public int Platten; public double Gramm, Sekunden; public bool Geslict;
+        public DateTime Zeit; public int Platten; public double Gramm, Sekunden; public bool Geslict;
         public string Titel { get { return Teile.Count == 1 ? Path.GetFileNameWithoutExtension(Teile[0].E.Datei) : Path.GetFileNameWithoutExtension(Teile[0].E.Datei) + " + " + (Teile.Count - 1) + (Teile.Count == 2 ? " weiteres" : " weitere"); } }
     }
 
@@ -139,17 +139,23 @@ namespace DruckManager
                 t.Warnung = ""; var warum = new List<string>();
                 string name = (Path.GetFileNameWithoutExtension(t.E.Datei) + " " + (t.E.Projekt ?? "")).ToLowerInvariant();
                 bool st; string grund; int art = Profil.Vorschlag(t.E, out st, out grund);
+                // was sich bei diesem Modell bewaehrt hat, geht vor den allgemeinen Regeln
+                var gut = t.ProfilFest ? null : t.E.Gut; var gp = gut == null ? null : Profil.Alle.FirstOrDefault(x => x.Name == gut.Profil);
+                if (gp != null) art = Array.IndexOf(Profil.Alle, gp);
                 if (!t.ProfilFest) t.Profil = Profil.Alle[art]; else art = Array.IndexOf(Profil.Alle, t.Profil);
-                t.Stuetzen = st;
-                warum.Add(t.ProfilFest ? "Profil von dir gewählt" : art == 2 ? "Funktionsteil: 4 Wände für Festigkeit" : art == 1 ? "Figur/Deko: feine Schichten" : "keine besonderen Anforderungen");
-                if (st) warum.Add(string.Format("{0:0} % Überhang: Stützen", t.E.Ueberhang * 100));
+                t.Stuetzen = st = gp != null ? gut.Stuetzen : st;
+                if (gp != null) warum.Add("So schon gut geworden (" + gut.Zeit.ToString("dd.MM.yy") + (gut.Male > 1 ? ", " + gut.Male + "-mal" : "") + ")");
+                else warum.Add(t.ProfilFest ? "Profil von dir gewählt" : art == 2 ? "Funktionsteil: 4 Wände für Festigkeit" : art == 1 ? "Figur/Deko: feine Schichten" : "keine besonderen Anforderungen");
+                if (st && gp == null) warum.Add(string.Format("{0:0} % Überhang: Stützen", t.E.Ueberhang * 100));
 
                 // Haftrand: hoch und schmal oder sehr kleine Auflage
                 double kante = Math.Sqrt(Math.Max(0.01, t.Auflage));
                 t.Rand = t.Auflage < 120 || t.SZ > 4 * kante;
-                if (t.Rand) warum.Add("wenig Auflage: Haftrand");
+                if (gp != null) t.Rand = gut.Rand; else if (t.Rand) warum.Add("wenig Auflage: Haftrand");
+                if (!t.Rand && Abschluss.Haftung(t.E.Schlecht)) { t.Rand = true; warum.Add("Haftrand, weil es zuletzt nicht gehalten hat"); }
                 if (t.Auflage < 0.02 * t.SX * t.SY && t.SZ > 5) t.Warnung = "Steht fast nur auf Kanten – Lage im Slicer prüfen (Taste F: auf Fläche legen). ";
 
+                if (t.E.Schlecht != null) t.Warnung += "Am " + t.E.Schlecht.Zeit.ToString("dd.MM.") + " nicht geklappt: " + t.E.Schlecht.Grund + " (" + t.E.Schlecht.Material + ", " + (t.E.Schlecht.Profil ?? "").Split(' ')[0] + "). ";
                 bool aussen = Enthaelt(name, Draussen);
                 string wunsch = Enthaelt(name, "petg") ? "PETG" : Enthaelt(name, "tpu") ? "TPU" : Enthaelt(name, "asa") ? "ASA" : Enthaelt(name, "abs") ? "ABS" : Enthaelt(name, "pla") ? "PLA" : null;
                 var farben = Regex.Split(name, "[^a-zäöüß]+").Where(w => w.Length > 2).Where(IstFarbe).SelectMany(w => Farbmuster.Erkennen(w)).ToList();
@@ -167,12 +173,15 @@ namespace DruckManager
                         bool fo = farben.Any(x => Farben.Abstand(x, Farben.Wert(f.Farbe)) < 60);
                         if (wunsch != null && f.Material.ToUpperInvariant().StartsWith(wunsch)) p += 120;
                         if (fo) p += 40;
+                        if (t.E.Gut != null && f.Material == t.E.Gut.Material) p += 60 + (d.Name == t.E.Gut.Drucker ? 8 : 0) + (Farben.Abstand(Farben.Wert(f.Farbe), Farben.Wert(t.E.Gut.Farbe)) < 45 ? 12 : 0);
                         var l = ImLager(lager, f); double v; verbraucht.TryGetValue(f, out v);
                         if (l != null && g > 0 && l.Voll * l.Rollengewicht + l.Angebrochen < g + v) p -= 60;
                         if (p > best) { best = p; t.Drucker = d; t.Filament = f; farbeOk = fo; }
                     }
                     string mat = t.Filament.Material.ToUpperInvariant();
-                    warum.Add(wunsch != null && mat.StartsWith(wunsch) ? wunsch + " steht im Namen" : mat.Contains("PETG") ? (aussen ? "PETG: hält Wärme und Wetter aus" : "PETG: zäher als PLA") : mat.Contains("PLA") ? "PLA: saubere Oberfläche, einfach zu drucken" : t.Filament.Material);
+                    bool wieder = t.E.Gut != null && t.Filament.Material == t.E.Gut.Material;
+                    if (t.E.Gut != null && !wieder) t.Warnung += "Zuletzt gut mit " + t.E.Gut.Material + ", jetzt " + t.Filament.Material + ". ";
+                    warum.Add(wieder ? "wieder " + t.Filament.Material : wunsch != null && mat.StartsWith(wunsch) ? wunsch + " steht im Namen" : mat.Contains("PETG") ? (aussen ? "PETG: hält Wärme und Wetter aus" : "PETG: zäher als PLA") : mat.Contains("PLA") ? "PLA: saubere Oberfläche, einfach zu drucken" : t.Filament.Material);
                     if (farbeOk) warum.Add("Farbe aus dem Namen");
                     if (moeglich.Count < drucker.Count) warum.Add("passt nur auf den " + moeglich[0].Name);
                     if (farben.Count > 0 && !farbeOk) t.Warnung += "Die Farbe aus dem Namen ist nicht geladen. ";
@@ -242,7 +251,7 @@ namespace DruckManager
                     string gr = z.Where(l => l.Contains("[error]")).Select(l => l.Substring(l.LastIndexOf(']') + 1).Trim()).LastOrDefault() ?? "";
                     throw new Exception("Der Slicer hat keine Druckdatei erzeugt" + (gr.Length > 0 ? ": " + (gr.Length > 110 ? gr.Substring(0, 110) + " …" : gr) : " (Code " + code + ")"));
                 }
-                p.Gramm = g; p.Sekunden = s2; p.Geslict = true;
+                p.Gramm = g; p.Sekunden = s2; p.Zeit = DateTime.Now; p.Geslict = true;
             }
             finally { try { Directory.Delete(arbeit, true); } catch (Exception) { } }
         }

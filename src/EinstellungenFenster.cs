@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -10,7 +10,7 @@ namespace DruckManager
         readonly Bibliothek bib;
         TextBox tBib, tUeb, tSlicer, tVorlage, tWeitere, tFotos, tServer, tKey, tSich, tStaffel; CheckBox cSich;
         CheckBox cUeb, cAuto, cTest, cVirt;
-        NumericUpDown nFil, nStrom, nWatt, nFehl, nVersch, nArbeit, nLohn, nAuf, nMin, nRund;
+        NumericUpDown nFil, nStrom, nWatt, nFehl, nVersch, nArbeit, nLohn, nAuf, nMin, nRund, nStdTag, nPuffer;
 
         public EinstellungenFenster(Bibliothek b)
         {
@@ -88,6 +88,11 @@ namespace DruckManager
             tStaffel = new TextBox { Left = 189, Top = y, Width = 457, Text = st.Mengenrabatt ?? Einstellungen.StaffelStandard };
             Controls.Add(tStaffel); y += 28;
             Hinweis("Stückzahl:Rabatt in %, mit ; getrennt – z. B. „5:10; 10:15; 25:20“ = ab 5 Stück 10 %, ab 10 Stück 15 %, ab 25 Stück 20 %. Leer = kein Mengenrabatt. Gilt im Angebot, in der Rechnung und bei „Stück“ in den Details.", ref y);
+            y += 6;
+
+            Titel("Liefertermin im Angebot", ref y);
+            int yt = y; nStdTag = Zahl("Druckstunden am Tag", st.DruckStdTag, 1, 1, 14, ref y); y = yt; nPuffer = Zahl("Puffer in Tagen", st.TerminPuffer, 1, 0, 360, ref y);
+            Hinweis("So lange läuft jeder Drucker im Schnitt am Tag. Daraus und aus der Warteschlange entsteht der Vorschlag im Angebot.", ref y);
             y += 6;
 
             cAuto = new CheckBox { Left = 14, Top = y, Width = 600, Text = "Mit Windows starten (im Hintergrund, Downloads überwachen)", Checked = Programm.Autostart };
@@ -168,6 +173,7 @@ namespace DruckManager
             st.Verschleiss = (double)nVersch.Value; st.ArbeitMin = (double)nArbeit.Value; st.Stundenlohn = (double)nLohn.Value; st.Aufschlag = (double)nAuf.Value;
             st.Mengenrabatt = tStaffel.Text.Trim();
             st.Mindestpreis = (double)nMin.Value; st.Runden = (double)nRund.Value;
+            st.DruckStdTag = Math.Max(1, Math.Min(24, (double)nStdTag.Value)); st.TerminPuffer = (double)nPuffer.Value;
             st.Testversionen = cTest.Checked;
             st.VirtuellAus = !cVirt.Checked;
             st.FotoOrdner = tFotos.Text.Trim();

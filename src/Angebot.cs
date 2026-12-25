@@ -256,6 +256,16 @@ namespace DruckManager
                 var lSumme = new Label { Left = 16, Width = 810, Height = 24, TextAlign = ContentAlignment.MiddleRight, Font = Design.Fett(11f), ForeColor = Design.Text, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
                 var lGewinn = new Label { Width = 300, Height = 22, TextAlign = ContentAlignment.MiddleRight, Font = Design.Fett(8.5f), ForeColor = Design.Gruen, Anchor = AnchorStyles.Right | AnchorStyles.Bottom, UseMnemonic = false, AutoEllipsis = true };
                 var tipG = new ToolTip { AutoPopDelay = 20000 };
+                // Fertigstellung: Vorschlag aus Warteschlange und Druckzeiten, bis der Benutzer selbst etwas eintraegt
+                ComboBox cTerm = null; NumericUpDown nTerm = null; DateTimePicker dTerm = null; Label lTerm = null; bool termEigen = !istNeu, termSetzt = false;
+                Action termin = () =>
+                {
+                    if (cTerm == null) return;
+                    var lt = Liefertermin.Rechne(bib, lager, posten.Where(x => x.E != null).Select(x => new KeyValuePair<Eintrag, int>(x.E, x.Menge)));
+                    if (!termEigen && lt.Tage > 0) { termSetzt = true; nTerm.Value = Math.Min(nTerm.Maximum, lt.Tage); dTerm.Value = Liefertermin.Datum(lt.Tage); termSetzt = false; }
+                    nTerm.Visible = cTerm.SelectedIndex == 1; dTerm.Visible = cTerm.SelectedIndex == 2;
+                    lTerm.Text = cTerm.SelectedIndex == 0 ? "" : (termEigen && lt.Tage > 0 ? "Berechnet wären " + lt.Tage + (lt.Tage == 1 ? " Tag" : " Tage") + ". " : "") + lt.Erklaerung(st);
+                };
                 var nRabatt = new NumericUpDown { Width = 70, Minimum = 0, Maximum = 100000, DecimalPlaces = 2, Increment = 1, Value = (decimal)Math.Max(0, daten.Rabatt), TextAlign = HorizontalAlignment.Right, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
                 var cRabArt = new ComboBox { Width = 52, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
                 cRabArt.Items.AddRange(new object[] { "%", "€" }); cRabArt.SelectedIndex = daten.RabattProzent || daten.Rabatt <= 0 ? 0 : 1;
@@ -300,6 +310,7 @@ namespace DruckManager
                         lSumme.Text = rabText + "Netto " + Fmt.Eur(sum) + "   ·   MwSt. " + nSatz.Value + " % " + Fmt.Eur(ust) + "   ·   Gesamt " + Fmt.Eur(sum + ust);
                     }
                     else lSumme.Text = rabText + "Summe: " + Fmt.Eur(sum);
+                    termin();
                 };
                 nRabatt.ValueChanged += (s, a) => rechnen(); cRabArt.SelectedIndexChanged += (s, a) => rechnen();
                 cMwst.CheckedChanged += (s, a) => rechnen(); nSatz.ValueChanged += (s, a) => rechnen();
@@ -513,6 +524,23 @@ namespace DruckManager
                     rechnen();
                 };
                 y += 34;
+                if (!re)
+                {
+                    lab("Fertig", 16, y + 4).Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+                    cTerm = new ComboBox { Left = 90, Top = y, Width = 170, DropDownStyle = ComboBoxStyle.DropDownList, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                    cTerm.Items.AddRange(new object[] { "Keine Angabe", "Tage nach Zusage", "Fester Termin" });
+                    nTerm = new NumericUpDown { Left = 266, Top = y, Width = 60, Minimum = 1, Maximum = 365, TextAlign = HorizontalAlignment.Right, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                    dTerm = new DateTimePicker { Left = 266, Top = y, Width = 110, Format = DateTimePickerFormat.Short, Anchor = AnchorStyles.Left | AnchorStyles.Bottom };
+                    lTerm = new Label { Left = 384, Top = y - 3, Width = 442, Height = 32, ForeColor = Design.Leise, Font = Design.Schrift(8.25f), UseMnemonic = false, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
+                    int t0 = Liefertermin.TageAus(daten.Termin); var d0 = Liefertermin.DatumAus(daten.Termin);
+                    if (t0 > 0) nTerm.Value = Math.Min(365, t0); if (d0 > DateTime.MinValue) dTerm.Value = d0;
+                    cTerm.SelectedIndex = d0 > DateTime.MinValue ? 2 : t0 > 0 || istNeu ? 1 : 0;
+                    if (!istNeu && t0 == 0 && d0 == DateTime.MinValue) termEigen = false;   // altes Angebot ohne Termin: beim Einschalten vorschlagen
+                    nTerm.ValueChanged += (s, a) => { if (!termSetzt) { termEigen = true; termin(); } }; dTerm.ValueChanged += (s, a) => { if (!termSetzt) { termEigen = true; termin(); } };
+                    cTerm.SelectedIndexChanged += (s, a) => termin();
+                    d.Controls.Add(cTerm); d.Controls.Add(nTerm); d.Controls.Add(dTerm); d.Controls.Add(lTerm);
+                    y += 34;
+                }
                 // Rabatt mit optionalem Grund (erscheint in der PDF)
                 lab("Rabatt", 16, y + 4).Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
                 nRabatt.Left = 90; nRabatt.Top = y; cRabArt.Left = 164; cRabArt.Top = y;
@@ -568,6 +596,8 @@ namespace DruckManager
                         string pfad = Path.Combine(ordner, name.Trim() + ".pdf");
                         if (istNeu) daten.Datum = DateTime.Now;
                         if (re) { daten.Leistungsdatum = dLeist.Value.Date; daten.Steuernummer = tSteuer.Text.Trim(); st.Steuernummer = daten.Steuernummer; }
+                        daten.Termin = re || cTerm.SelectedIndex == 0 ? "" : cTerm.SelectedIndex == 1 ? "tage:" + (int)nTerm.Value : "datum:" + dTerm.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                        daten.Zahlung = cZahl.SelectedIndex > 0 ? (string)cZahl.SelectedItem : "";
                         druck = daten; druckNr = tNr.Text.Trim(); druckTage = (int)nTage.Value;
                         druckRabatt = (double)nRabatt.Value; druckRabattProzent = cRabArt.SelectedIndex == 0; druckRabattGrund = tRabGrund.Text.Trim();
                         zahlArt = cZahl.SelectedIndex > 0 ? (string)cZahl.SelectedItem : ""; zahlDaten = tZahl.Text.Trim();
@@ -721,6 +751,8 @@ namespace DruckManager
             if (lieferung == "abholung") { pdf.Text(L, y, "Übergabe: Selbstabholung nach Absprache – keine Versandkosten.", 10, true, text); y += 18; }
             else if (lieferung == "versand") { pdf.Text(L, y, "Übergabe: Versand – Verpackung und Versand sind im Gesamtpreis enthalten.", 10, true, text); y += 18; }
             else if (lieferung == "liefern") { pdf.Text(L, y, "Übergabe: Persönliche Auslieferung nach Terminabsprache – im Gesamtpreis enthalten.", 10, true, text); y += 18; }
+            string fertig = re || druck == null ? "" : Liefertermin.Satz(druck);
+            if (fertig.Length > 0) { pdf.Text(L, y, "Fertigstellung: " + fertig + ".", 10, true, text); y += 18; }
             if (!string.IsNullOrEmpty(zahlArt))
             {
                 string zt = re ? (zahlArt.StartsWith("Bar") ? "Zahlung: " + zahlArt + "." : "Zahlung: " + zahlArt.Replace("Vorkasse per ", "") + " – bitte bis " + datum.AddDays(tage).ToString("dd.MM.yyyy") + " unter Angabe der Rechnungsnummer " + nr + ".")
@@ -760,6 +792,7 @@ namespace DruckManager
         public bool Klein { get; set; }
         public bool Technik { get; set; }
         public string Status { get; set; }   // offen, angenommen, abgelehnt
+        public string Termin { get; set; }    // Fertigstellung: "tage:4" oder "datum:2026-12-30", leer = keine Angabe
         public string Lieferung { get; set; } // "", abholung, versand, liefern
         public string Art { get; set; }        // null/"Angebot" oder "Rechnung"
         public string BezugNr { get; set; }    // Rechnung: zugehoeriges Angebot; Angebot: erstellte Rechnung
@@ -867,7 +900,7 @@ namespace DruckManager
                 return Anrede(a) + "\n\nvielen Dank für Ihren Auftrag! Anbei erhalten Sie meine Rechnung " + a.Nr + " über " + Fmt.Eur(a.Summe) + ".\n"
                     + "Bitte zahlen Sie bis zum " + a.Faellig.ToString("dd.MM.yyyy") + (string.IsNullOrEmpty(a.ZahlDaten) ? "" : " (" + a.ZahlDaten + ")") + ".\n\n"
                     + "Viele Grüße\n" + Absender(a) + "\n" + Angebot.EMAIL;
-            return Anrede(a) + "\n\nanbei erhalten Sie mein Angebot " + a.Nr + " über " + Fmt.Eur(a.Summe) + ". Es ist " + Math.Max(1, a.Tage) + " Tage gültig.\n\n"
+            return Anrede(a) + "\n\nanbei erhalten Sie mein Angebot " + a.Nr + " über " + Fmt.Eur(a.Summe) + ". Es ist " + Math.Max(1, a.Tage) + " Tage gültig." + (Liefertermin.Satz(a).Length > 0 ? " Fertigstellung " + Liefertermin.Satz(a) + "." : "") + "\n\n"
                 + "Bei Fragen melden Sie sich gern.\n\nViele Grüße\n" + Absender(a) + "\n" + Angebot.EMAIL;
         }
 

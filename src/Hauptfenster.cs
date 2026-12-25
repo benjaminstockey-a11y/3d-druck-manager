@@ -352,6 +352,15 @@ namespace DruckManager
             warteAnsicht.Zeigen = e => Zeige(e);
             warteAnsicht.Gedruckt = (e, n) => GedrucktDialog(e, n);
             assAnsicht = new AssistentAnsicht(lager, bib) { Visible = false };
+            int faelligVorher = WartungAnsicht.Faellig(lager).Count;
+            assAnsicht.Gebucht = (p, sorte, gut) =>
+            {
+                statusLabel.Text = (gut ? "Gedruckt: " : "Fehldruck gebucht: ") + p.Titel + (sorte != null ? " – " + sorte.Name + ": noch " + sorte.Bestand : "");
+                if (sorte != null && sorte.Nachbestellen > 0) tray.ShowBalloonTip(6000, "Filament nachbestellen", sorte.Name + ": nur noch " + sorte.Voll + " volle Rolle(n), Mindestbestand " + sorte.Mindest + ".", ToolTipIcon.Warning);
+                var faellig = WartungAnsicht.Faellig(lager);
+                if (faellig.Count > faelligVorher) tray.ShowBalloonTip(8000, "🛠 Wartung fällig: " + p.Drucker.Name, string.Join("\n", faellig.Where(w => w.Drucker == p.Drucker.Name).Select(w => w.Aufgabe)), ToolTipIcon.Info);
+                faelligVorher = faellig.Count;
+            };
             startAnsicht.Assistent.Click += (s, a) => Ansicht(10);
             histAnsicht = new HistorieAnsicht(lager) { Visible = false };
             wartAnsicht = new WartungAnsicht(lager) { Visible = false };
