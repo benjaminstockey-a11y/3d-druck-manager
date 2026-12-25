@@ -166,8 +166,9 @@ namespace DruckManager
     {
         public int Tage; public double StundenVorher, StundenAuftrag; public int Unbekannt;
 
-        public static Liefertermin Rechne(Bibliothek bib, Lager lager, IEnumerable<KeyValuePair<Eintrag, int>> auftrag)
+        public static Liefertermin Rechne(Bibliothek bib, Lager lager, IEnumerable<KeyValuePair<Eintrag, int>> auftrag, bool ausSchlange = false)
         {
+            auftrag = auftrag.ToList();
             var r = new Liefertermin(); var last = new double[Wartung.DruckerListe.Length]; double ende = 0;
             Func<double, double> drucken = sek => { int i = Array.IndexOf(last, last.Min()); last[i] += sek; return last[i]; };
             foreach (var v in lager.Warteschlange)
@@ -175,8 +176,10 @@ namespace DruckManager
                 Eintrag e; lock (bib.Sperre) e = bib.Eintraege.FirstOrDefault(x => string.Equals(x.Datei, v.Datei, StringComparison.OrdinalIgnoreCase));
                 if (e == null) continue;
                 if (e.Sekunden <= 0) { r.Unbekannt++; continue; }
-                for (int i = 0; i < Math.Min(500, v.Stueck); i++) drucken(e.Sekunden);
-                r.StundenVorher += e.Sekunden * v.Stueck / 3600;
+                // Angebot aus der Warteschlange: dieselben Drucke nicht doppelt zaehlen
+                int n = v.Stueck - (ausSchlange ? auftrag.Where(x => x.Key == e).Sum(x => Preis.Drucke(e, Math.Max(1, x.Value))) : 0); if (n <= 0) continue;
+                for (int i = 0; i < Math.Min(500, n); i++) drucken(e.Sekunden);
+                r.StundenVorher += e.Sekunden * n / 3600;
             }
             foreach (var kv in auftrag)
             {

@@ -165,6 +165,7 @@ namespace DruckManager
                         var fz = (DataGridViewComboBoxCell)r.Cells["fil"];
                         foreach (var f in x.Drucker.Filamente) if (!fz.Items.Contains(PlatzText(f))) fz.Items.Add(PlatzText(f));
                         fz.Value = PlatzText(x.Filament);
+                        dz.Items.Remove("–"); fz.Items.Remove("–");
                     }
                     if (x.Fehler != null) { r.ReadOnly = true; r.DefaultCellStyle.ForeColor = Design.Leise; }
                     if (x.Fehler != null || x.Warnung.Length > 0) r.Cells["warum"].Style.ForeColor = Design.Orange;

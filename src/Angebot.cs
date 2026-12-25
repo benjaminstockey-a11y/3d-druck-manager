@@ -171,7 +171,7 @@ namespace DruckManager
         static double druckRabatt; static bool druckRabattProzent = true; static string druckRabattGrund = "";
 
         // neues Angebot aus ausgewaehlten Modellen
-        public static void Dialog(IWin32Window owner, Bibliothek bib, Lager lager, List<KeyValuePair<Eintrag, int>> modelle)
+        public static void Dialog(IWin32Window owner, Bibliothek bib, Lager lager, List<KeyValuePair<Eintrag, int>> modelle, bool ausSchlange = false)
         {
             var st = bib.Einst;
             var daten = new AngebotDaten
@@ -186,11 +186,11 @@ namespace DruckManager
                 }).ToList()
             };
             if (daten.Posten.Count == 0) return;
-            Bearbeiten(owner, bib, lager, daten, true);
+            Bearbeiten(owner, bib, lager, daten, true, ausSchlange);
         }
 
         // Angebot bearbeiten (neu oder gespeichert); true = PDF erstellt und gespeichert
-        public static bool Bearbeiten(IWin32Window owner, Bibliothek bib, Lager lager, AngebotDaten daten, bool istNeu)
+        public static bool Bearbeiten(IWin32Window owner, Bibliothek bib, Lager lager, AngebotDaten daten, bool istNeu, bool ausSchlange = false)
         {
             var st = bib.Einst;
             Dictionary<string, Eintrag> nachDatei;
@@ -261,7 +261,7 @@ namespace DruckManager
                 Action termin = () =>
                 {
                     if (cTerm == null) return;
-                    var lt = Liefertermin.Rechne(bib, lager, posten.Where(x => x.E != null).Select(x => new KeyValuePair<Eintrag, int>(x.E, x.Menge)));
+                    var lt = Liefertermin.Rechne(bib, lager, posten.Where(x => x.E != null).Select(x => new KeyValuePair<Eintrag, int>(x.E, x.Menge)), ausSchlange);
                     if (!termEigen && lt.Tage > 0) { termSetzt = true; nTerm.Value = Math.Min(nTerm.Maximum, lt.Tage); dTerm.Value = Liefertermin.Datum(lt.Tage); termSetzt = false; }
                     nTerm.Visible = cTerm.SelectedIndex == 1; dTerm.Visible = cTerm.SelectedIndex == 2;
                     lTerm.Text = cTerm.SelectedIndex == 0 ? "" : (termEigen && lt.Tage > 0 ? "Berechnet wären " + lt.Tage + (lt.Tage == 1 ? " Tag" : " Tage") + ". " : "") + lt.Erklaerung(st);
