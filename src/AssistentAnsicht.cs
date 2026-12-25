@@ -358,6 +358,8 @@ namespace DruckManager
             {
                 int b = platz * Math.Max(2, p.Filamente.Count) / ges;
                 TextRenderer.DrawText(g, p.Name, Design.Fett(11f), new Rectangle(x0 - 3, 10, b, 22), Design.Text, fl);
+                if (p.Filamente.Any(f => f.Platz.Length == 0 || f.Preset.Contains(" template")))
+                    TextRenderer.DrawText(g, "⚠ nicht abgeglichen", Design.Schrift(9f), new Rectangle(x0 + TextRenderer.MeasureText(p.Name, Design.Fett(11f)).Width, 12, Math.Max(10, b - 90), 20), Design.Orange, fl);
                 int fb = Math.Min(150, b / Math.Max(1, p.Filamente.Count)), i = 0;
                 foreach (var f in p.Filamente)
                 {

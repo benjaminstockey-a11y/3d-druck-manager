@@ -131,21 +131,44 @@ namespace DruckManager
 
         static readonly string[] Draussen = { "außen", "aussen", "outdoor", "garten", "auto", "kfz", "kennzeichen", "balkon", "fahrrad", "haustür", "haustuer", "briefkasten", "spülmaschine" };
 
+        // Teile eines Satzes: gleiches Projekt oder ein Name beginnt mit dem anderen ("Korb" und "Korb Deckel")
+        public static bool Satz(AssistentTeil a, AssistentTeil b)
+        {
+            if (a == b) return false;
+            if (!string.IsNullOrEmpty(a.E.Projekt) && a.E.Projekt == b.E.Projekt) return true;
+            string x = Path.GetFileNameWithoutExtension(a.E.Datei).ToLowerInvariant(), y = Path.GetFileNameWithoutExtension(b.E.Datei).ToLowerInvariant();
+            if (x.Length > y.Length) { var h = x; x = y; y = h; }
+            return x.Length >= 5 && y.StartsWith(x) && (y.Length == x.Length || !char.IsLetterOrDigit(y[x.Length]));
+        }
+
+        // Zweck eines Teils: vom Benutzer, aus einem guten Druck oder nach Regel
+        static int Art(AssistentTeil t)
+        {
+            if (t.ProfilFest) return Array.IndexOf(Profil.Alle, t.Profil);
+            var gp = t.E.Gut == null ? null : Profil.Alle.FirstOrDefault(x => x.Name == t.E.Gut.Profil);
+            bool st; string g; return gp != null ? Array.IndexOf(Profil.Alle, gp) : Profil.Vorschlag(t.E, out st, out g);
+        }
+
         public static void Vorschlagen(List<AssistentTeil> teile, List<DruckerStand> drucker, Lager lager)
         {
             var last = drucker.ToDictionary(d => d, d => 0.0); var genutzt = new HashSet<GeladenesFilament>(); var verbraucht = new Dictionary<GeladenesFilament, double>();
-            foreach (var t in teile.Where(x => x.Dabei && x.Fehler == null))
+            var aktiv = teile.Where(x => x.Dabei && x.Fehler == null).ToList(); var fertig = new HashSet<AssistentTeil>();
+            foreach (var t in aktiv)
             {
+                var satz = aktiv.Where(x => x.Fehler == null && Satz(t, x)).ToList();
                 t.Warnung = ""; var warum = new List<string>();
                 string name = (Path.GetFileNameWithoutExtension(t.E.Datei) + " " + (t.E.Projekt ?? "")).ToLowerInvariant();
                 bool st; string grund; int art = Profil.Vorschlag(t.E, out st, out grund);
                 // was sich bei diesem Modell bewaehrt hat, geht vor den allgemeinen Regeln
                 var gut = t.ProfilFest ? null : t.E.Gut; var gp = gut == null ? null : Profil.Alle.FirstOrDefault(x => x.Name == gut.Profil);
                 if (gp != null) art = Array.IndexOf(Profil.Alle, gp);
+                // Teile eines Satzes gleich drucken: Funktionsteil geht vor Figur, Figur vor Standard
+                int eigen = art; bool angepasst = false;
+                if (gp == null && !t.ProfilFest) { var arten = satz.Select(Art).Concat(new[] { art }).ToList(); art = arten.Contains(2) ? 2 : arten.Contains(1) ? 1 : art; angepasst = art != eigen; }
                 if (!t.ProfilFest) t.Profil = Profil.Alle[art]; else art = Array.IndexOf(Profil.Alle, t.Profil);
                 t.Stuetzen = st = gp != null ? gut.Stuetzen : st;
                 if (gp != null) warum.Add("So schon gut geworden (" + gut.Zeit.ToString("dd.MM.yy") + (gut.Male > 1 ? ", " + gut.Male + "-mal" : "") + ")");
-                else warum.Add(t.ProfilFest ? "Profil von dir gewählt" : art == 2 ? "Funktionsteil: 4 Wände für Festigkeit" : art == 1 ? "Figur/Deko: feine Schichten" : "keine besonderen Anforderungen");
+                else warum.Add(t.ProfilFest ? "Profil von dir gewählt" : angepasst ? "Profil wie beim zugehörigen Teil" : art == 2 ? "Funktionsteil: 4 Wände für Festigkeit" : art == 1 ? "Figur/Deko: feine Schichten" : "keine besonderen Anforderungen");
                 if (st && gp == null) warum.Add(string.Format("{0:0} % Überhang: Stützen", t.E.Ueberhang * 100));
 
                 // Haftrand: hoch und schmal oder sehr kleine Auflage
@@ -168,6 +191,9 @@ namespace DruckManager
                 if (!t.FilamentFest)
                 {
                     double best = double.MinValue; bool farbeOk = false;
+                    // an ein Teil des Satzes anlehnen: erst was der Benutzer festgelegt hat, dann was schon zugeordnet ist
+                    var anker = satz.FirstOrDefault(x => x.FilamentFest) ?? satz.FirstOrDefault(x => x.DruckerFest) ?? satz.FirstOrDefault(x => fertig.Contains(x));
+                    if (farben.Count > 0) anker = null;   // eigene Farbe im Namen geht vor
                     var auswahl = t.DruckerFest ? new List<DruckerStand> { t.Drucker } : moeglich;
                     foreach (var d in auswahl) foreach (var f in d.Filamente)
                     {
@@ -175,6 +201,7 @@ namespace DruckManager
                         bool fo = farben.Any(x => Farben.Abstand(x, Farben.Wert(f.Farbe)) < 60);
                         if (wunsch != null && f.Material.ToUpperInvariant().StartsWith(wunsch)) p += 120;
                         if (fo) p += 40;
+                        if (anker != null && anker.Drucker == d) p += (fertig.Contains(anker) || anker.FilamentFest) ? (anker.Filament == f ? 100 : 0) : 100;
                         if (t.E.Gut != null && f.Material == t.E.Gut.Material) p += 60 + (d.Name == t.E.Gut.Drucker ? 8 : 0) + (Farben.Abstand(Farben.Wert(f.Farbe), Farben.Wert(t.E.Gut.Farbe)) < 45 ? 12 : 0);
                         var l = ImLager(lager, f); double v; verbraucht.TryGetValue(f, out v);
                         if (l != null && g > 0 && l.Voll * l.Rollengewicht + l.Angebrochen < g + v) p -= 60;
@@ -184,6 +211,7 @@ namespace DruckManager
                     bool wieder = t.E.Gut != null && t.Filament.Material == t.E.Gut.Material;
                     if (t.E.Gut != null && !wieder) t.Warnung += "Zuletzt gut mit " + t.E.Gut.Material + ", jetzt " + t.Filament.Material + ". ";
                     warum.Add(wieder ? "wieder " + t.Filament.Material : wunsch != null && mat.StartsWith(wunsch) ? wunsch + " steht im Namen" : mat.Contains("PETG") ? (aussen ? "PETG: hält Wärme und Wetter aus" : "PETG: zäher als PLA") : mat.Contains("PLA") ? "PLA: saubere Oberfläche, einfach zu drucken" : t.Filament.Material);
+                    if (anker != null && t.Drucker == anker.Drucker && (t.Filament == anker.Filament || !fertig.Contains(anker))) warum.Add("zusammen mit „" + Path.GetFileNameWithoutExtension(anker.E.Datei) + "“");
                     if (farbeOk) warum.Add("Farbe aus dem Namen");
                     if (t.DruckerFest) warum.Add("Drucker von dir gewählt"); else if (moeglich.Count < drucker.Count) warum.Add("passt nur auf den " + moeglich[0].Name);
                     if (farben.Count > 0 && !farbeOk) t.Warnung += "Die Farbe aus dem Namen ist nicht geladen. ";
@@ -192,7 +220,7 @@ namespace DruckManager
                 }
                 else warum.Add("Filament von dir gewählt");
 
-                genutzt.Add(t.Filament); last[t.Drucker] += h; double alt; verbraucht.TryGetValue(t.Filament, out alt); verbraucht[t.Filament] = alt + g;
+                fertig.Add(t); genutzt.Add(t.Filament); last[t.Drucker] += h; double alt; verbraucht.TryGetValue(t.Filament, out alt); verbraucht[t.Filament] = alt + g;
                 t.Warum = string.Join("; ", warum) + ".";
             }
         }

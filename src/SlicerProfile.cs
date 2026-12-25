@@ -105,7 +105,9 @@ namespace DruckManager
                     string m = S(d, "machine"); if (m.Length == 0) continue;
                     string wurzel; var ms = s.Loese("machine", m, out wurzel);
                     if (ms == null || !Regex.IsMatch(S(ms, "printer_model"), fam[1])) continue;
-                    int w = (m == aktuell ? 4 : 0) + (m == wurzel ? 2 : 0) + (wurzel.Contains("0.4 nozzle") ? 1 : 0);
+                    // echte Anycubic-Profile vor eigenen Kopien; Platzhalter-Filamente ("template") sind nie ein Abgleich mit dem Drucker
+                    bool platzhalter = S(d, "filament").Contains(" template");
+                    int w = (platzhalter ? 0 : 16) + (m == aktuell ? 8 : 0) + (S(ms, "from").ToLowerInvariant() == "system" && m == wurzel ? 2 : 0) + (wurzel.Contains("0.4 nozzle") ? 1 : 0);
                     if (w > bw) { bw = w; best = d; sys = wurzel; }
                 }
                 if (best == null) continue;
