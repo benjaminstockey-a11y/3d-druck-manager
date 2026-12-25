@@ -38,14 +38,15 @@ namespace DruckManager
             return null;
         }
 
-        public static void Oeffne(Einstellungen st, IEnumerable<string> dateien)
+        // offenesFenster: an einen schon laufenden Slicer uebergeben. Ein zweites Fenster wuerde das erste aus der Anycubic-Cloud abmelden.
+        public static void Oeffne(Einstellungen st, IEnumerable<string> dateien, bool offenesFenster = false)
         {
             string exe = Finde(st);
             var l = dateien.ToList();
             if (exe != null)
             {
                 string args = string.Join(" ", l.Select(d => "\"" + d + "\""));
-                var psi = new ProcessStartInfo(exe, args);
+                var psi = new ProcessStartInfo(exe, (offenesFenster ? "--single-instance " : "") + args);
                 psi.WorkingDirectory = Path.GetDirectoryName(exe);
                 psi.UseShellExecute = false;
                 Process.Start(psi);

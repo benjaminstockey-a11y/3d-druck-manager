@@ -235,7 +235,7 @@ namespace DruckManager
         void Oeffnen()
         {
             var p = Gewaehlt(); if (p == null || !p.Geslict || laeuft) return;
-            try { Slicer.Oeffne(bib.Einst, new[] { p.Datei }); unter.Text = "Im Slicer geöffnet: " + p.Titel + ". Beim Drucken " + p.Drucker.Name + (p.Filament.Platz.Length > 0 ? " und " + p.Filament.Platz : "") + " (" + p.Filament.Text + ") wählen."; }
+            try { Slicer.Oeffne(bib.Einst, new[] { p.Datei }, true); unter.Text = "Im Slicer geöffnet: " + p.Titel + ". Beim Drucken " + p.Drucker.Name + (p.Filament.Platz.Length > 0 ? " und " + p.Filament.Platz : "") + " (" + p.Filament.Text + ") wählen."; }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, Programm.Anzeige); }
         }
 
