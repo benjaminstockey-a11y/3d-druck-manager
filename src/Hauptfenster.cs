@@ -22,7 +22,7 @@ namespace DruckManager
         static readonly Color Orange = Design.Orange;
         ToolStripLabel preisStatus; ToolStripButton bMax;
         Lager lager; FilamentAnsicht filamentAnsicht; TeileAnsicht teileAnsicht; Control modellAnsicht;
-        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; WarteschlangeAnsicht warteAnsicht; HistorieAnsicht histAnsicht; WartungAnsicht wartAnsicht; AngeboteAnsicht angAnsicht; RechnungenAnsicht reAnsicht; AnfragenAnsicht anfAnsicht; Button bWarte, bAngebot; ToolStripLabel sortLabel; Button bGedruckt;
+        ToolStripButton navStart, navModelle, navFilament, navTeile; StartAnsicht startAnsicht; ToolStripLabel seite; WarteschlangeAnsicht warteAnsicht; AssistentAnsicht assAnsicht; HistorieAnsicht histAnsicht; WartungAnsicht wartAnsicht; AngeboteAnsicht angAnsicht; RechnungenAnsicht reAnsicht; AnfragenAnsicht anfAnsicht; Button bWarte, bAngebot; ToolStripLabel sortLabel; Button bGedruckt;
 
         ToolStrip leiste; ToolStripButton bUpdate; Updater.Info updateInfo; ToolStripTextBox suche; ToolStripComboBox sortierung; ToolStripLabel statusLabel;
         ListBox projektListe; ListView liste; ImageList bilder;
@@ -237,6 +237,7 @@ namespace DruckManager
             menue("◐   Filament", (s, a) => Ansicht(1));
             menue("⚙   Ersatzteile && Zubehör", (s, a) => Ansicht(2));
             menue("📋   Druck-Warteschlange", (s, a) => Ansicht(4));
+            menue("✨   Assistent", (s, a) => Ansicht(10));
             menue("📈   Historie && Statistik", (s, a) => Ansicht(5));
             menue("🛠   Wartung", (s, a) => Ansicht(6));
             menue("📥   Anfragen", (s, a) => Ansicht(9));
@@ -350,6 +351,8 @@ namespace DruckManager
             warteAnsicht.ImSlicerOeffnen = l => { try { Slicer.Oeffne(bib.Einst, l.Select(x => bib.Pfad(x))); statusLabel.Text = l.Count + " Datei(en) im Slicer geöffnet"; } catch (Exception ex) { Fehler(ex); } };
             warteAnsicht.Zeigen = e => Zeige(e);
             warteAnsicht.Gedruckt = (e, n) => GedrucktDialog(e, n);
+            assAnsicht = new AssistentAnsicht(lager, bib) { Visible = false };
+            startAnsicht.Assistent.Click += (s, a) => Ansicht(10);
             histAnsicht = new HistorieAnsicht(lager) { Visible = false };
             wartAnsicht = new WartungAnsicht(lager) { Visible = false };
             angAnsicht = new AngeboteAnsicht(lager, bib) { Visible = false };
@@ -361,7 +364,7 @@ namespace DruckManager
             startAnsicht.Angebote.Click += (s, a) => Ansicht(7);
             var inhalt = new Panel { Dock = DockStyle.Fill };
             inhalt.Controls.Add(startAnsicht);
-            inhalt.Controls.Add(warteAnsicht); inhalt.Controls.Add(histAnsicht); inhalt.Controls.Add(wartAnsicht); inhalt.Controls.Add(angAnsicht); inhalt.Controls.Add(reAnsicht); inhalt.Controls.Add(anfAnsicht);
+            inhalt.Controls.Add(warteAnsicht); inhalt.Controls.Add(assAnsicht); inhalt.Controls.Add(histAnsicht); inhalt.Controls.Add(wartAnsicht); inhalt.Controls.Add(angAnsicht); inhalt.Controls.Add(reAnsicht); inhalt.Controls.Add(anfAnsicht);
             inhalt.Controls.Add(splitLinks); inhalt.Controls.Add(filamentAnsicht); inhalt.Controls.Add(teileAnsicht);
             Controls.Add(inhalt);
             Controls.Add(leiste);
@@ -591,7 +594,8 @@ namespace DruckManager
         void Ansicht(int n)
         {
             modellAnsicht.Visible = n == 0; filamentAnsicht.Visible = n == 1; teileAnsicht.Visible = n == 2; startAnsicht.Visible = n == 3;
-            warteAnsicht.Visible = n == 4; histAnsicht.Visible = n == 5; wartAnsicht.Visible = n == 6; angAnsicht.Visible = n == 7; reAnsicht.Visible = n == 8; anfAnsicht.Visible = n == 9;
+            warteAnsicht.Visible = n == 4; histAnsicht.Visible = n == 5; wartAnsicht.Visible = n == 6; angAnsicht.Visible = n == 7; reAnsicht.Visible = n == 8; anfAnsicht.Visible = n == 9; assAnsicht.Visible = n == 10;
+            if (n == 10) assAnsicht.Aktualisieren();
             if (n == 9) anfAnsicht.Aktualisieren();
             if (n == 8) reAnsicht.Aktualisieren();
             if (n == 7) angAnsicht.Aktualisieren();
@@ -599,7 +603,7 @@ namespace DruckManager
             if (n == 4) warteAnsicht.Aktualisieren();
             if (n == 5) histAnsicht.Aktualisieren();
             if (n == 6) wartAnsicht.Aktualisieren();
-            if (seite != null) seite.Text = n == 0 ? "›  Modelle" : n == 1 ? "›  Filament" : n == 2 ? "›  Ersatzteile && Zubehör" : n == 4 ? "›  Druck-Warteschlange" : n == 5 ? "›  Historie && Statistik" : n == 6 ? "›  Wartung" : n == 7 ? "›  Angebote" : n == 8 ? "›  Rechnungen" : n == 9 ? "›  Anfragen" : "";
+            if (seite != null) seite.Text = n == 0 ? "›  Modelle" : n == 1 ? "›  Filament" : n == 2 ? "›  Ersatzteile && Zubehör" : n == 4 ? "›  Druck-Warteschlange" : n == 5 ? "›  Historie && Statistik" : n == 6 ? "›  Wartung" : n == 7 ? "›  Angebote" : n == 8 ? "›  Rechnungen" : n == 9 ? "›  Anfragen" : n == 10 ? "›  Assistent" : "";
             navStart.Tag = n == 3 ? "aktiv" : null; navStart.ForeColor = n == 3 ? Color.White : Design.KopfLeise;
             var navs = new[] { navModelle, navFilament, navTeile };
             for (int i = 0; i < navs.Length; i++) { navs[i].Tag = i == n ? "aktiv" : null; navs[i].ForeColor = i == n ? Color.White : Design.KopfLeise; }

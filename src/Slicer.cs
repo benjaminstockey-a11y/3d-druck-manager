@@ -11,7 +11,7 @@ using System.Web.Script.Serialization;
 
 namespace DruckManager
 {
-    public static class Slicer
+    public static partial class Slicer
     {
         static readonly CultureInfo IC = CultureInfo.InvariantCulture;
 

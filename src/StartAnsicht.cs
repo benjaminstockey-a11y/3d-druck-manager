@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -10,7 +10,7 @@ namespace DruckManager
     public class StartAnsicht : Panel
     {
         public readonly Kachel Modelle, Filament, Teile;
-        public readonly Kachel Downloads, Sammlung, Einstellungen, Warteschlange, Historie, Wartung, Angebote, Rechnungen, Anfragen;
+        public readonly Kachel Downloads, Sammlung, Einstellungen, Warteschlange, Historie, Wartung, Angebote, Rechnungen, Anfragen, Assistent;
         readonly Label titel, unter;
 
         public StartAnsicht()
@@ -31,11 +31,12 @@ namespace DruckManager
             Downloads = new Kachel("⟳", "Downloads prüfen", "Neue 3D-Dateien übernehmen", false);
             Sammlung = new Kachel("📁", "Sammlung öffnen", "Ordner im Explorer zeigen", false);
             Einstellungen = new Kachel("⚙", "Einstellungen", "Ordner, Slicer, Preise, Updates", false);
+            Assistent = new Kachel("✨", "Assistent", "Aufträge für den Slicer vorbereiten", false);
             Controls.Add(titel); Controls.Add(unter);
             foreach (var k in Alle()) Controls.Add(k);
         }
 
-        IEnumerable<Kachel> Alle() { return new[] { Modelle, Filament, Teile, Warteschlange, Historie, Wartung, Anfragen, Angebote, Rechnungen, Downloads, Sammlung, Einstellungen }; }
+        IEnumerable<Kachel> Alle() { return new[] { Modelle, Filament, Teile, Warteschlange, Historie, Wartung, Anfragen, Angebote, Rechnungen, Downloads, Sammlung, Einstellungen, Assistent }; }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
@@ -50,6 +51,9 @@ namespace DruckManager
             y += 86;
             int spalten = breite < 700 ? 1 : 3;
             int kb = (breite - abst * (spalten - 1)) / spalten;
+            // Assistent rechts neben der Ueberschrift
+            if (spalten == 1) { Assistent.Bounds = new Rectangle(x0, y, kb, 84); y += 84 + abst; }
+            else Assistent.Bounds = new Rectangle(x0 + 2 * (kb + abst), y - 92, kb, 84);
             var gross = new[] { Modelle, Filament, Teile };
             for (int i = 0; i < gross.Length; i++)
             {

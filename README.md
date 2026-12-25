@@ -11,12 +11,15 @@ Windows-Programm für die eigene 3D-Druck-Sammlung (Anycubic Kobra X, Anycubic S
 
 - Filament-Lager: Sorten mit vollen Rollen, Restgewicht, Mindestbestand, Preis, mehrere Shops je Sorte mit Preis (in der Liste nur Name und Preis, ★ = günstigster, Adresse dahinter), Gewicht der leeren Rolle + „Gewogen“ zum Ermitteln des Rests; „Gedruckt – Filament abziehen“; Etikett-Fotos per QR-Code vom Handy (eigener Google-Server in `server/Code.gs`, Handy-Seite in `docs/handy`, Google-Texterkennung über Drive) oder aus einem Ordner (Windows-Texterkennung)
 - Ersatzteile & Zubehör (Kobra X, Kobra 3 V2, Zubehör) mit Anzahl, Mindestbestand, Preis, Shop-Link
+- Assistent: bereitet Aufträge aus der Warteschlange für den Slicer vor. Liest die geladenen Filamente von Kobra X und Kobra 3 aus dem letzten Abgleich des Slicers (`AnycubicSlicerNext.conf`, nur lesend), lässt sie vor jedem Slicen bestätigen, schlägt Drucker, Filament und Einstellungen nach festen Regeln vor, baut die Projekte aus den Anycubic-Profilen und slict sie ohne Fenster
 
 ## Aufbau
 - C# / WinForms, .NET Framework 4.x, gebaut mit dem in Windows enthaltenen `csc.exe` (`bauen.cmd`)
 - `src/Bibliothek.cs` – Sammlung, Index, Projekte, Downloads-Überwachung
 - `src/Analyse3D.cs` – Vorschaubilder, Gewicht/Druckzeit aus 3MF/G-Code/STL/OBJ
 - `src/Slicer.cs` – Slicer finden, 3MF mit Profil bauen
+- `src/SlicerProfile.cs` – geladene Filamente und Druckprofile des Slicers lesen, Projekteinstellungen zusammensetzen
+- `src/Assistent.cs`, `src/AssistentAnsicht.cs` – Regeln, Projektbau, Slicen und Oberfläche des Assistenten
 - `src/Updater.cs` – Auto-Update über GitHub-Releases
 - Daten: `%APPDATA%\3D-Druck-Manager`, Programm: `%LOCALAPPDATA%\Programs\3D-Druck-Manager`
 
