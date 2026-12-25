@@ -239,9 +239,7 @@ namespace DruckManager
             object cp; if (p.TryGetValue("compatible_printers", out cp)) r["print_compatible_printers"] = cp;
             // Reihenfolge: Prozess, Filamente, Drucker
             var erbe = new List<object> { prozess == pw ? "" : pw }; erbe.AddRange(fw); erbe.Add(ds.Maschine == mw ? "" : mw); r["inherits_group"] = erbe;
-            // je Projekt wird nur ein Filament gedruckt, ein Reinigungsturm waere nur Abfall
-            r["enable_prime_tower"] = "0";
-            var abw = new List<object> { "enable_prime_tower" };
+            var abw = new List<object> { "" };
             for (int i = 0; i < n; i++) abw.Add(fw[i].Length == 0 ? "" : Unterschied("filament", ds.Filamente[i].Preset, fw[i]));
             abw.Add(ds.Maschine == mw ? "" : Unterschied("machine", ds.Maschine, mw)); r["different_settings_to_system"] = abw;
             var fm = ds.FlushMatrix.Split('|').Where(x => x.Length > 0).Select(x => (object)Zahl(x).ToString("0.###", CultureInfo.InvariantCulture)).ToList();

@@ -38,6 +38,10 @@ namespace DruckManager
             t.Columns.Add(new DataGridViewComboBoxColumn { Name = "profil", HeaderText = "Profil", FillWeight = 78, FlatStyle = FlatStyle.Flat, SortMode = DataGridViewColumnSortMode.NotSortable, DisplayStyle = DataGridViewComboBoxDisplayStyle.ComboBox });
             t.Columns.Add(Spalte("einst", "Einstellungen", 175, false));
             t.Columns.Add(Spalte("warum", "Warum", 260, false));
+            // feste Breiten fuer kurze Spalten, der Rest teilt sich den Platz; Begruendung darf umbrechen
+            foreach (var kv in new Dictionary<string, int> { { "an", 44 }, { "stk", 60 }, { "profil", 110 }, { "fil", 270 } }) { t.Columns[kv.Key].AutoSizeMode = DataGridViewAutoSizeColumnMode.None; t.Columns[kv.Key].Width = kv.Value; }
+            foreach (var kv in new Dictionary<string, float> { { "name", 100 }, { "einst", 110 }, { "warum", 210 } }) { t.Columns[kv.Key].FillWeight = kv.Value; t.Columns[kv.Key].DefaultCellStyle.WrapMode = DataGridViewTriState.True; }
+            t.RowTemplate.Height = 46;
             // Auswahlfelder klappen mit einem Klick auf
             t.CellClick += (s, a) =>
             {
