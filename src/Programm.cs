@@ -31,6 +31,7 @@ namespace DruckManager
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Design.FensterBeobachten();
             bool tray = Array.IndexOf(args, "--tray") >= 0;
 
             if (Array.IndexOf(args, "--deinstallieren") >= 0) { Deinstallieren(); return; }

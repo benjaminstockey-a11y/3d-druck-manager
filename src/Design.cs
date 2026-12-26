@@ -16,9 +16,13 @@ namespace DruckManager
         public static readonly Color Akzent = Color.FromArgb(37, 99, 235);
         public static readonly Color AkzentHover = Color.FromArgb(29, 78, 216);
         public static readonly Color AkzentHell = Color.FromArgb(239, 246, 255);
-        public static readonly Color Grund = Color.FromArgb(241, 245, 249);        // Fensterhintergrund
+        public static readonly Color Grund = Color.White;                          // Fensterhintergrund
+        public static readonly Color Zart = Color.FromArgb(244, 247, 254);         // Karten und Bereiche: toenen statt umranden
+        public static readonly Color ZartHover = Color.FromArgb(232, 239, 253);
+        public static readonly Color Cyan = Color.FromArgb(8, 145, 178);           // Farben aus dem Logo
+        public static readonly Color Violett = Color.FromArgb(124, 58, 237);
         public static readonly Color Flaeche = Color.White;
-        public static readonly Color Rand = Color.FromArgb(226, 232, 240);
+        public static readonly Color Rand = Color.FromArgb(235, 239, 247);          // nur feine Trennlinien, nie als Rahmen
         public static readonly Color RandStark = Color.FromArgb(203, 213, 225);
         public static readonly Color Text = Color.FromArgb(15, 23, 42);
         public static readonly Color Leise = Color.FromArgb(100, 116, 139);
@@ -26,7 +30,7 @@ namespace DruckManager
         public static readonly Color GruenHell = Color.FromArgb(220, 252, 231);
         public static readonly Color Orange = Color.FromArgb(180, 83, 9);
         public static readonly Color OrangeHell = Color.FromArgb(254, 243, 199);
-        public static readonly Color GrauHell = Color.FromArgb(241, 245, 249);
+        public static readonly Color GrauHell = Color.FromArgb(236, 241, 251);
 
         static readonly System.Collections.Generic.Dictionary<string, Font> schriften = new System.Collections.Generic.Dictionary<string, Font>();
         static Font Hole(string name, float g)
@@ -100,15 +104,19 @@ namespace DruckManager
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 var r = new Rectangle(0, 0, b.Width - 1, b.Height - 1);
                 Color f;
-                if (!b.Enabled) f = GrauHell;
+                if (!b.Enabled) f = Zart;
                 else if (z.Haupt) f = z.Gedrueckt || z.Ueber ? AkzentHover : Akzent;
-                else f = z.Gedrueckt ? Rand : z.Ueber ? GrauHell : Flaeche;
-                FuelleRund(g, r, Math.Min(10, b.Height / 2), f, z.Haupt ? (Color?)null : RandStark);
-                TextRenderer.DrawText(g, b.Text, b.Font, r, !b.Enabled ? Leise : z.Haupt ? Color.White : Text,
+                else f = z.Gedrueckt ? Color.FromArgb(205, 220, 252) : z.Ueber ? Color.FromArgb(220, 231, 253) : ZartHover;
+                FuelleRund(g, r, Math.Min(10, b.Height / 2), f, null);
+                if (b.Focused && b.Enabled && TastaturFokus(b)) using (var pen = new Pen(z.Haupt ? Color.White : Akzent)) using (var pf = Rund(Rectangle.Inflate(r, -3, -3), 7)) g.DrawPath(pen, pf);
+                TextRenderer.DrawText(g, b.Text, b.Font, r, !b.Enabled ? KopfLeise : z.Haupt ? Color.White : Text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | (b.UseMnemonic ? 0 : TextFormatFlags.NoPrefix));
             };
             b.Invalidate();
         }
+
+        static readonly System.Reflection.PropertyInfo fokusZeigen = typeof(Control).GetProperty("ShowFocusCues", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        static bool TastaturFokus(Control c) { try { return (bool)fokusZeigen.GetValue(c, null); } catch (Exception) { return false; } }
 
         static void KnopfAlt(Button b, bool haupt)
         {
@@ -117,10 +125,64 @@ namespace DruckManager
             b.Font = haupt ? Fett(9.5f) : Schrift(9.5f);
             b.BackColor = haupt ? Akzent : Flaeche;
             b.ForeColor = haupt ? Color.White : Text;
-            b.FlatAppearance.BorderSize = haupt ? 0 : 1;
-            b.FlatAppearance.BorderColor = RandStark;
+            b.FlatAppearance.BorderSize = 0;
             b.FlatAppearance.MouseOverBackColor = haupt ? AkzentHover : GrauHell;
             b.FlatAppearance.MouseDownBackColor = haupt ? AkzentHover : Rand;
+        }
+
+        // Verlauf in den Logofarben
+        public static LinearGradientBrush Verlauf(Rectangle r, float winkel)
+        {
+            if (r.Width < 1) r.Width = 1; if (r.Height < 1) r.Height = 1;
+            var b = new LinearGradientBrush(r, Color.Blue, Color.Violet, winkel);
+            b.InterpolationColors = new ColorBlend { Colors = new[] { Color.FromArgb(34, 211, 238), Color.FromArgb(59, 130, 246), Color.FromArgb(139, 92, 246) }, Positions = new[] { 0f, 0.5f, 1f } };
+            return b;
+        }
+
+        // Windows 11: graue Linie um das Fenster weg, runde Ecken, helle Titelleiste bei Dialogen. Aeltere Windows ignorieren das.
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr h, int was, ref int wert, int groesse);
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Form, object> fensterFertig = new System.Runtime.CompilerServices.ConditionalWeakTable<Form, object>();
+        public static void FensterOhneRahmen(Form f)
+        {
+            try
+            {
+                int ohne = unchecked((int)0xFFFFFFFE), rund = 2, weiss = 0x00FFFFFF, schrift = 0x002A170F;
+                DwmSetWindowAttribute(f.Handle, 34, ref ohne, 4);
+                DwmSetWindowAttribute(f.Handle, 33, ref rund, 4);
+                DwmSetWindowAttribute(f.Handle, 35, ref weiss, 4);
+                DwmSetWindowAttribute(f.Handle, 36, ref schrift, 4);
+            }
+            catch (Exception) { }
+        }
+        // jedes neu geoeffnete Fenster einmal anpassen
+        public static void FensterBeobachten()
+        {
+            Application.Idle += (s, e) =>
+            {
+                for (int i = 0; i < Application.OpenForms.Count; i++)
+                {
+                    var f = Application.OpenForms[i]; object o;
+                    if (f == null || f.IsDisposed || !f.IsHandleCreated || fensterFertig.TryGetValue(f, out o)) continue;
+                    fensterFertig.Add(f, new object()); FensterOhneRahmen(f);
+                }
+            };
+        }
+
+        // Auswahlfeld in einer Tabelle: runde Flaeche mit kleinem Pfeil
+        public static void AuswahlZelle(DataGridViewCellPaintingEventArgs e)
+        {
+            var g = e.Graphics; e.PaintBackground(e.CellBounds, true);
+            string t = e.FormattedValue as string ?? "";
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var r = new Rectangle(e.CellBounds.X + 4, e.CellBounds.Y + (e.CellBounds.Height - 28) / 2, e.CellBounds.Width - 10, 28);
+            if (t.Length > 0 && t != "–")
+            {
+                FuelleRund(g, r, 8, (e.State & DataGridViewElementStates.Selected) != 0 ? Flaeche : ZartHover, null);
+                int x = r.Right - 14, y = r.Y + 12;
+                using (var p = new Pen(Leise, 1.6f)) g.DrawLines(p, new[] { new Point(x - 4, y), new Point(x, y + 4), new Point(x + 4, y) });
+            }
+            TextRenderer.DrawText(g, t, e.CellStyle.Font, new Rectangle(r.X + 6, r.Y, r.Width - 28, r.Height), e.CellStyle.ForeColor, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
         }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -186,7 +248,7 @@ namespace DruckManager
         }
     }
 
-    // weisse Karte mit runden Ecken auf dem grauen Grund; Inhalt sitzt im Padding
+    // Bereich mit runden Ecken, ohne Rahmen; Inhalt sitzt im Padding
     public class RundPanel : Panel
     {
         public int Radius = 14;
@@ -200,7 +262,7 @@ namespace DruckManager
         {
             e.Graphics.Clear(BackColor);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            Design.FuelleRund(e.Graphics, new Rectangle(0, 0, Width - 1, Height - 1), Radius, Karte, Design.Rand);
+            Design.FuelleRund(e.Graphics, new Rectangle(0, 0, Width - 1, Height - 1), Radius, Karte, null);
         }
     }
 
@@ -211,6 +273,9 @@ namespace DruckManager
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
             using (var b = new SolidBrush(Design.Kopf)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+            // unter der Kopfleiste ein Streifen in den Logofarben
+            if (!(e.ToolStrip is ToolStripDropDown))
+            { var r = new Rectangle(0, e.ToolStrip.Height - 3, e.ToolStrip.Width, 3); using (var v = Design.Verlauf(r, 0f)) e.Graphics.FillRectangle(v, r); }
         }
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) { }
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)

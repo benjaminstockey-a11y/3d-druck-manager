@@ -274,15 +274,15 @@ namespace DruckManager
             FensterZiehen(leiste);
 
             // links: Projekte
-            projektListe = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, Font = Design.Schrift(9.75f), DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 32, BackColor = Design.Flaeche };
+            projektListe = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, IntegralHeight = false, Font = Design.Schrift(9.75f), DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 34, BackColor = Design.Zart };
             projektListe.DrawItem += ProjektZeichnen;
             projektListe.SelectedIndexChanged += (s, a) => FuelleListe();
             var pm = new ContextMenuStrip();
             pm.Items.Add("Projekt umbenennen …", null, (s, a) => ProjektUmbenennen());
             pm.Items.Add("Ganzes Projekt mit Profil im Slicer öffnen", null, (s, a) => ProjektMitProfil(null));
             projektListe.ContextMenuStrip = pm;
-            var linksTitel = new Label { Text = "PROJEKTE", Dock = DockStyle.Top, Height = 34, Font = Design.Fett(8.5f), ForeColor = Design.Leise, Padding = new Padding(10, 10, 0, 0), BackColor = Design.Flaeche };
-            var linksKarte = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(6, 6, 6, 10) };
+            var linksTitel = new Label { Text = "Projekte", Dock = DockStyle.Top, Height = 40, Font = Design.Fett(11f), ForeColor = Design.Text, Padding = new Padding(8, 10, 0, 0), BackColor = Design.Zart };
+            var linksKarte = new RundPanel { Karte = Design.Zart, Dock = DockStyle.Fill, Padding = new Padding(6, 6, 6, 10) };
             linksKarte.Controls.Add(projektListe); linksKarte.Controls.Add(linksTitel);
             var links = new Panel { Dock = DockStyle.Fill, BackColor = Design.Grund, Padding = new Padding(12, 12, 0, 12) };
             links.Controls.Add(linksKarte);
@@ -317,9 +317,9 @@ namespace DruckManager
             liste.ContextMenuStrip = lm;
 
             // rechts: Details
-            details = new Panel { Dock = DockStyle.Fill, BackColor = Design.Flaeche, Padding = new Padding(6), AutoScroll = true };
+            details = new Panel { Dock = DockStyle.Fill, BackColor = Design.Zart, Padding = new Padding(6), AutoScroll = true };
             BaueDetails();
-            var detailsKarte = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(4, 8, 4, 8) };
+            var detailsKarte = new RundPanel { Karte = Design.Zart, Dock = DockStyle.Fill, Padding = new Padding(4, 8, 4, 8) };
             detailsKarte.Controls.Add(details);
             var rechts = new Panel { Dock = DockStyle.Fill, BackColor = Design.Grund, Padding = new Padding(0, 12, 12, 12) };
             rechts.Controls.Add(detailsKarte);
@@ -488,7 +488,7 @@ namespace DruckManager
 
         void BaueDetails()
         {
-            grossBild = new PictureBox { Left = 14, Top = 6, Width = 340, Height = 190, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Design.Flaeche };
+            grossBild = new PictureBox { Left = 14, Top = 6, Width = 340, Height = 190, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Design.Zart };
             details.Controls.Add(grossBild);
             lName = Lab(202, 11.5f, FontStyle.Bold, Color.Black, 42);
             lProjekt = Lab(244, 9f, FontStyle.Regular, Color.DimGray, 20);
@@ -879,11 +879,11 @@ namespace DruckManager
             if (e.Index < 0) return;
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var b = new SolidBrush(Design.Flaeche)) g.FillRectangle(b, e.Bounds);
+            using (var b = new SolidBrush(Design.Zart)) g.FillRectangle(b, e.Bounds);
             string eintrag = projektListe.Items[e.Index] as string ?? "";
             bool sel = (e.State & DrawItemState.Selected) != 0;
             var r = new Rectangle(e.Bounds.X + 4, e.Bounds.Y + 2, e.Bounds.Width - 8, e.Bounds.Height - 4);
-            if (sel) Design.FuelleRund(g, r, 6, Design.AkzentHell, null);
+            if (sel) Design.FuelleRund(g, r, 8, Color.FromArgb(219, 231, 254), null);
             string name = eintrag, zahl = "";
             if (eintrag.StartsWith(ALLE)) { name = "Alle Dateien"; lock (bib.Sperre) zahl = bib.Eintraege.Count.ToString(); }
             else if (eintrag.StartsWith(NEU)) { name = "Neu (7 Tage)"; int i = eintrag.LastIndexOf('('); zahl = i > 0 ? eintrag.Substring(i + 1).TrimEnd(')') : ""; }
@@ -911,16 +911,13 @@ namespace DruckManager
             var b = a.Bounds;
             var karte = new Rectangle(b.X + 6, b.Y + 4, Math.Min(b.Width, 180) - 12, Math.Max(b.Height, 214) - 10);
             bool sel = liste.SelectedIndices.Contains(i);
-            // weicher Schatten, dann die runde Kachel
-            var schatten = karte; schatten.Offset(0, 2);
-            using (var sb = new SolidBrush(Color.FromArgb(18, 15, 23, 42))) using (var sp = Design.Rund(schatten, 16)) g.FillPath(sb, sp);
-            Design.FuelleRund(g, karte, 16, sel ? Design.AkzentHell : Design.Flaeche, sel ? (Color?)null : Design.Rand);
+            Design.FuelleRund(g, karte, 16, sel ? Design.ZartHover : Design.Zart, null);
             if (sel) using (var p = new Pen(Design.Akzent, 2f)) using (var pfad = Design.Rund(karte, 16)) g.DrawPath(p, pfad);
             int bi = BildFuer(e);
             int bx = karte.X + (karte.Width - 128) / 2, by = karte.Y + 10;
             if (bi >= 0 && bi < vorschauen.Count) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(vorschauen[bi], bx, by, 128, 128); }
             // Dateityp oben links, Favorit oben rechts
-            Design.Plakette(g, e.Endung, Design.Fett(7f), karte.X + 8, karte.Y + 8, Design.GrauHell, Design.Leise, false);
+            Design.Plakette(g, e.Endung, Design.Fett(7f), karte.X + 8, karte.Y + 8, Design.Flaeche, Design.Leise, false);
             if (e.Favorit) TextRenderer.DrawText(g, "★", Design.Fett(13f), new Rectangle(karte.Right - 28, karte.Y + 4, 24, 24), Color.FromArgb(234, 179, 8), TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
             var nameR = new Rectangle(karte.X + 8, by + 132, karte.Width - 16, 34);
             TextRenderer.DrawText(g, Path.GetFileNameWithoutExtension(e.Name), Design.Schrift(8.75f), nameR, Design.Text,
@@ -956,7 +953,7 @@ namespace DruckManager
         static Bitmap LeerBild()
         {
             var b = new Bitmap(128, 128);
-            using (var g = Graphics.FromImage(b)) g.Clear(Design.GrauHell);
+            using (var g = Graphics.FromImage(b)) g.Clear(Design.Zart);
             return b;
         }
 
@@ -1091,6 +1088,7 @@ namespace DruckManager
                         {
                             b = new Bitmap(128, 128);
                             using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(img, 0, 0, 128, 128); }
+                            b.MakeTransparent(VorschauGrund);   // graues Quadrat hinter dem Modell weg
                         }
                 }
                 catch (Exception) { b = null; }
@@ -1104,6 +1102,7 @@ namespace DruckManager
                 });
             }
         }
+        static readonly Color VorschauGrund = Color.FromArgb(245, 245, 247);
         bool bildNeu;
         readonly List<Bitmap> vorschauen = new List<Bitmap>();
 
@@ -1157,7 +1156,7 @@ namespace DruckManager
             try
             {
                 string p = bib.Bild(e);
-                if (File.Exists(p)) using (var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) grossBild.Image = new Bitmap(Image.FromStream(fs));
+                if (File.Exists(p)) using (var fs = new FileStream(p, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { var gb = new Bitmap(Image.FromStream(fs)); gb.MakeTransparent(VorschauGrund); grossBild.Image = gb; }
             }
             catch (Exception) { }
             lName.Text = e.Name;

@@ -65,9 +65,9 @@ namespace DruckManager
             tp.CellDoubleClick += (s, a) => { if (a.RowIndex >= 0) Oeffnen(); };
             tp.SelectionChanged += (s, a) => { if (!fuellt) Knoepfe(); };
 
-            var oben = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 10, 14) }; oben.Controls.Add(t);
-            var unten = new RundPanel { Dock = DockStyle.Bottom, Height = 234, Padding = new Padding(10, 10, 10, 10) }; unten.Controls.Add(tp);
-            var fuss = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(4, 8, 0, 0), BackColor = Design.Flaeche, WrapContents = false };
+            var oben = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 4, 0, 8) }; oben.Controls.Add(t);
+            var unten = new RundPanel { Dock = DockStyle.Bottom, Height = 234, Padding = new Padding(0, 4, 0, 8) }; unten.Controls.Add(tp);
+            var fuss = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, Padding = new Padding(0, 8, 0, 0), BackColor = Design.Flaeche, WrapContents = false };
             Func<string, bool, Action, Button> fk = (s, haupt, a) =>
             {
                 var b2 = new Button { Text = s, AutoSize = true, Height = 32, Padding = new Padding(10, 0, 10, 0), Margin = new Padding(0, 0, 8, 0), UseMnemonic = false };
@@ -344,7 +344,7 @@ namespace DruckManager
             var g = e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
             var fl = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
-            Design.FuelleRund(g, r, 12, Design.Flaeche, ok ? Design.Gruen : Design.Rand);
+            Design.FuelleRund(g, r, 14, ok ? Color.FromArgb(236, 252, 243) : Design.Zart, null);
             if (d == null)
             {
                 TextRenderer.DrawText(g, "Geladene Filamente unbekannt", Design.Fett(11f), new Rectangle(18, 16, Width - 36, 24), Design.Orange, fl);

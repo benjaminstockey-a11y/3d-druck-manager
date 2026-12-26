@@ -183,11 +183,11 @@ namespace DruckManager
             t.Columns.Add(Spalte("was", "Anfrage", 260, false));
             t.Columns.Add(Spalte("menge", "Menge", 45, false));
             t.Columns.Add(Spalte("status", "Status", 100, false));
-            details = new TextBox { Dock = DockStyle.Bottom, Height = 150, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Design.Flaeche, Font = Design.Schrift(10f) };
+            details = new TextBox { Dock = DockStyle.Bottom, Height = 150, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None, BackColor = Design.Zart, Font = Design.Schrift(10f) };
             var karte = Karte(t);
             inhalt.Controls.Add(karte);
             var dk = new Panel { Dock = DockStyle.Bottom, Height = 170, Padding = new Padding(0, 12, 0, 0), BackColor = Design.Grund };
-            var dkInnen = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12), BackColor = Design.Flaeche };
+            var dkInnen = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 12, 12), Karte = Design.Zart };
             details.Dock = DockStyle.Fill; dkInnen.Controls.Add(details); dk.Controls.Add(dkInnen);
             inhalt.Controls.Add(dk);
             t.SelectionChanged += (s, a) => { var x = Auswahl(); details.Text = x != null ? x.Details() : ""; };

@@ -54,7 +54,7 @@ namespace DruckManager
             tabelle.ColumnHeadersDefaultCellStyle.Font = Design.Fett(8.75f);
             tabelle.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
             tabelle.ColumnHeadersDefaultCellStyle.SelectionBackColor = Design.Flaeche;
-            tabelle.DefaultCellStyle.SelectionBackColor = Design.AkzentHell;
+            tabelle.DefaultCellStyle.SelectionBackColor = Design.ZartHover;
             tabelle.DefaultCellStyle.SelectionForeColor = Design.Text;
             tabelle.DefaultCellStyle.ForeColor = Design.Text;
             tabelle.DefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
@@ -125,7 +125,7 @@ namespace DruckManager
             };
             tabelle.DataError += (s, a) => { a.ThrowException = false; MessageBox.Show(this, "Bitte eine gültige Zahl eingeben.", Programm.Anzeige); };
 
-            var rahmen = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 10, 14) };
+            var rahmen = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 4, 0, 8) };
             rahmen.Controls.Add(tabelle);
             Controls.Add(rahmen); Controls.Add(knoepfe); Controls.Add(kennzahlen); Controls.Add(kopf);
         }
@@ -179,12 +179,11 @@ namespace DruckManager
             var g = e.Graphics;
             if (e.RowIndex == -1 && e.ColumnIndex >= 0)
             {
-                using (var b = new SolidBrush(Design.Flaeche)) g.FillRectangle(b, e.CellBounds);
+                using (var b = new SolidBrush(Design.Zart)) g.FillRectangle(b, e.CellBounds);
                 var r = new Rectangle(e.CellBounds.X + 8, e.CellBounds.Y, e.CellBounds.Width - 10, e.CellBounds.Height);
                 var al = tabelle.Columns[e.ColumnIndex].DefaultCellStyle.Alignment == DataGridViewContentAlignment.MiddleRight ? TextFormatFlags.Right : TextFormatFlags.Left;
-                TextRenderer.DrawText(g, (e.Value as string ?? "").ToUpperInvariant(), Design.Fett(8f), r, Design.Leise,
+                TextRenderer.DrawText(g, (e.Value as string ?? ""), Design.Fett(8.75f), r, Design.Leise,
                     al | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-                using (var p = new Pen(Design.Rand)) g.DrawLine(p, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
                 e.Handled = true; return;
             }
             if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
@@ -222,7 +221,7 @@ namespace DruckManager
                 }
             }
             // alle anderen Zellen: ohne senkrechte Raender, nur eine feine Linie unten
-            e.Paint(e.ClipBounds, DataGridViewPaintParts.All & ~DataGridViewPaintParts.Border);
+            e.Paint(e.ClipBounds, DataGridViewPaintParts.All & ~(DataGridViewPaintParts.Border | DataGridViewPaintParts.Focus));
             Linie(e); e.Handled = true;
         }
 

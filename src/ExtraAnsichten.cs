@@ -61,22 +61,21 @@ namespace DruckManager
                 ColumnHeadersHeight = 40, EnableHeadersVisualStyles = false, CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, GridColor = Design.Rand,
                 Font = Design.Schrift(9.5f), ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None, EditMode = DataGridViewEditMode.EditOnKeystrokeOrF2
             };
-            t.RowTemplate.Height = 38;
+            t.RowTemplate.Height = 42;
             t.ColumnHeadersDefaultCellStyle.BackColor = Design.Flaeche; t.ColumnHeadersDefaultCellStyle.ForeColor = Design.Leise;
             t.ColumnHeadersDefaultCellStyle.Font = Design.Fett(8f); t.ColumnHeadersDefaultCellStyle.SelectionBackColor = Design.Flaeche;
             t.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
-            t.DefaultCellStyle.SelectionBackColor = Design.AkzentHell; t.DefaultCellStyle.SelectionForeColor = Design.Text; t.DefaultCellStyle.ForeColor = Design.Text;
+            t.DefaultCellStyle.SelectionBackColor = Design.ZartHover; t.DefaultCellStyle.SelectionForeColor = Design.Text; t.DefaultCellStyle.ForeColor = Design.Text;
             t.DefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(t, true, null);
             t.CellPainting += (s, e) =>
             {
                 if (e.RowIndex == -1 && e.ColumnIndex >= 0)
                 {
-                    using (var b = new SolidBrush(Design.Flaeche)) e.Graphics.FillRectangle(b, e.CellBounds);
+                    using (var b = new SolidBrush(Design.Zart)) e.Graphics.FillRectangle(b, e.CellBounds);
                     var al = t.Columns[e.ColumnIndex].DefaultCellStyle.Alignment == DataGridViewContentAlignment.MiddleRight ? TextFormatFlags.Right : TextFormatFlags.Left;
-                    TextRenderer.DrawText(e.Graphics, (e.Value as string ?? "").ToUpperInvariant(), Design.Fett(8f), new Rectangle(e.CellBounds.X + 8, e.CellBounds.Y, e.CellBounds.Width - 12, e.CellBounds.Height),
+                    TextRenderer.DrawText(e.Graphics, (e.Value as string ?? ""), Design.Fett(9f), new Rectangle(e.CellBounds.X + 8, e.CellBounds.Y, e.CellBounds.Width - 12, e.CellBounds.Height),
                         Design.Leise, al | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-                    using (var p = new Pen(Design.Rand)) e.Graphics.DrawLine(p, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
                     e.Handled = true; return;
                 }
                 if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
@@ -90,7 +89,8 @@ namespace DruckManager
                     Design.Plakette(e.Graphics, text, Design.Fett(8.25f), e.CellBounds.X + 8, e.CellBounds.Y + (e.CellBounds.Height - 20) / 2,
                         art == '!' ? Design.OrangeHell : art == '~' ? Design.AkzentHell : Design.GruenHell, art == '!' ? Design.Orange : art == '~' ? Design.Akzent : Design.Gruen, false);
                 }
-                else e.Paint(e.ClipBounds, DataGridViewPaintParts.All & ~DataGridViewPaintParts.Border);
+                else if (t.Columns[e.ColumnIndex] is DataGridViewComboBoxColumn) Design.AuswahlZelle(e);
+                else e.Paint(e.ClipBounds, DataGridViewPaintParts.All & ~(DataGridViewPaintParts.Border | DataGridViewPaintParts.Focus));
                 using (var p = new Pen(Design.Rand)) e.Graphics.DrawLine(p, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
                 e.Handled = true;
             };
@@ -106,7 +106,7 @@ namespace DruckManager
 
         protected Panel Karte(Control c)
         {
-            var r = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 10, 14) };
+            var r = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 4, 0, 8) };
             r.Controls.Add(c);
             return r;
         }
@@ -250,7 +250,7 @@ namespace DruckManager
             t.Columns.Add(Spalte("zeit", "Zeit", 70, true));
             t.Columns.Add(Spalte("kosten", "Kosten", 70, true));
             diagramm = new MonatsDiagramm { Dock = DockStyle.Top, Height = 190 };
-            var karte = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 10, 14) };
+            var karte = new RundPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 4, 0, 8) };
             karte.Controls.Add(t); karte.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8, BackColor = Design.Flaeche }); karte.Controls.Add(diagramm);
             inhalt.Controls.Add(karte);
             Knopf("Eintrag löschen", false, (s, a) =>
@@ -304,7 +304,7 @@ namespace DruckManager
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
-            TextRenderer.DrawText(g, "FILAMENTVERBRAUCH JE MONAT", Design.Fett(8f), new Point(6, 4), Design.Leise);
+            TextRenderer.DrawText(g, "Filamentverbrauch je Monat", Design.Fett(9.5f), new Point(6, 4), Design.Leise);
             if (werte.Count == 0) return;
             double max = Math.Max(1, werte.Max(x => x.Value));
             int oben = 30, unten = Height - 22, h = unten - oben;
@@ -314,7 +314,7 @@ namespace DruckManager
                 float x = 10 + i * bw;
                 int bh = (int)(h * werte[i].Value / max);
                 var r = new Rectangle((int)(x + bw * 0.2f), unten - Math.Max(bh, werte[i].Value > 0 ? 3 : 0), (int)(bw * 0.6f), Math.Max(bh, werte[i].Value > 0 ? 3 : 0));
-                if (r.Height > 0) Design.FuelleRund(g, r, Math.Min(5, r.Width / 2), i == werte.Count - 1 ? Design.Akzent : Color.FromArgb(147, 197, 253), null);
+                if (r.Height > 0) Design.FuelleRund(g, r, Math.Min(5, r.Width / 2), i == werte.Count - 1 ? Design.Akzent : Color.FromArgb(191, 211, 252), null);
                 TextRenderer.DrawText(g, werte[i].Key, Design.Schrift(8f), new Rectangle((int)x, unten + 3, (int)bw, 16), Design.Leise, TextFormatFlags.HorizontalCenter);
                 if (werte[i].Value > 0)
                     TextRenderer.DrawText(g, werte[i].Value >= 1000 ? (werte[i].Value / 1000).ToString("0.0") + " kg" : ((int)werte[i].Value) + " g", Design.Schrift(7.5f),

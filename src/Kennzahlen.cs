@@ -12,7 +12,7 @@ namespace DruckManager
         public Kennzahl(string titel, string wert, string unter, Color farbe) { Titel = titel; Wert = wert; Unter = unter; Farbe = farbe; }
     }
 
-    // kleine weisse Karte: Beschriftung, grosse Zahl, darunter ein Hinweis; farbiger Streifen links
+    // kleine Karte: Beschriftung, grosse Zahl, darunter ein Hinweis
     public class KennzahlKarte : Control
     {
         Kennzahl k = new Kennzahl("", "", null, Design.Akzent);
@@ -32,16 +32,9 @@ namespace DruckManager
             g.Clear(BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
-            Design.FuelleRund(g, r, 12, Design.Flaeche, Design.Rand);
-            using (var p = Design.Rund(new Rectangle(0, 0, 8, Height - 1), 4))
-            using (var clip = Design.Rund(r, 12))
-            {
-                var alt = g.Clip; g.SetClip(clip);
-                using (var b = new SolidBrush(k.Farbe)) g.FillRectangle(b, 0, 0, 4, Height);
-                g.Clip = alt;
-            }
+            Design.FuelleRund(g, r, 14, Design.Zart, null);
             var fl = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
-            TextRenderer.DrawText(g, k.Titel.ToUpperInvariant(), Design.Fett(7.75f), new Rectangle(16, 9, Width - 24, 16), Design.Leise, fl);
+            TextRenderer.DrawText(g, k.Titel, Design.Schrift(8.75f), new Rectangle(16, 9, Width - 24, 16), Design.Leise, fl);
             TextRenderer.DrawText(g, k.Wert, Design.Fett(16f), new Rectangle(14, 24, Width - 22, 30), k.Farbe == Design.Akzent ? Design.Text : k.Farbe, fl);
             if (!string.IsNullOrEmpty(k.Unter))
                 TextRenderer.DrawText(g, k.Unter, Design.Schrift(8.25f), new Rectangle(16, Height - 22, Width - 24, 16), Design.Leise, fl);
