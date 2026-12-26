@@ -106,7 +106,7 @@ namespace DruckManager
                 Color f;
                 if (!b.Enabled) f = Zart;
                 else if (z.Haupt) f = z.Gedrueckt || z.Ueber ? AkzentHover : Akzent;
-                else f = z.Gedrueckt ? Color.FromArgb(205, 220, 252) : z.Ueber ? Color.FromArgb(220, 231, 253) : ZartHover;
+                else f = z.Gedrueckt ? Color.FromArgb(205, 220, 252) : z.Ueber ? Color.FromArgb(220, 231, 253) : hinter == Zart ? Flaeche : ZartHover;
                 FuelleRund(g, r, Math.Min(10, b.Height / 2), f, null);
                 if (b.Focused && b.Enabled && TastaturFokus(b)) using (var pen = new Pen(z.Haupt ? Color.White : Akzent)) using (var pf = Rund(Rectangle.Inflate(r, -3, -3), 7)) g.DrawPath(pen, pf);
                 TextRenderer.DrawText(g, b.Text, b.Font, r, !b.Enabled ? KopfLeise : z.Haupt ? Color.White : Text,

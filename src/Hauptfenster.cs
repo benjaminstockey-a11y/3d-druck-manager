@@ -271,6 +271,7 @@ namespace DruckManager
             leiste.Items.AddRange(new ToolStripItem[] { burger, logo, titel, seite, suche, sortLabel, sortierung,
                 bZu, bMax, bMin, bUpdate, preisStatus, statusLabel });
             leiste.Padding = new Padding(10, 6, 0, 6);
+            leiste.CanOverflow = false;   // sonst weisses Kaestchen rechts, wenn der Platz knapp ist
             FensterZiehen(leiste);
 
             // links: Projekte
@@ -1087,7 +1088,7 @@ namespace DruckManager
                         using (var img = Image.FromStream(fs))
                         {
                             b = new Bitmap(128, 128);
-                            using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(img, 0, 0, 128, 128); }
+                            using (var g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; using (var ia = new System.Drawing.Imaging.ImageAttributes()) { ia.SetWrapMode(WrapMode.TileFlipXY); g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(img, new Rectangle(0, 0, 128, 128), 0, 0, img.Width, img.Height, GraphicsUnit.Pixel, ia); } }
                             b.MakeTransparent(VorschauGrund);   // graues Quadrat hinter dem Modell weg
                         }
                 }

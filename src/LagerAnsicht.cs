@@ -177,6 +177,7 @@ namespace DruckManager
         void ZellenZeichnen(object sender, DataGridViewCellPaintingEventArgs e)
         {
             var g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;   // Kantenglaettung der vorigen Zelle aus, sonst bekommen Zellen dunkle Raender
             if (e.RowIndex == -1 && e.ColumnIndex >= 0)
             {
                 using (var b = new SolidBrush(Design.Zart)) g.FillRectangle(b, e.CellBounds);
@@ -249,6 +250,7 @@ namespace DruckManager
 
         static void Linie(DataGridViewCellPaintingEventArgs e)
         {
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
             using (var p = new Pen(Design.Rand)) e.Graphics.DrawLine(p, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
         }
 

@@ -70,6 +70,7 @@ namespace DruckManager
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).SetValue(t, true, null);
             t.CellPainting += (s, e) =>
             {
+                e.Graphics.SmoothingMode = SmoothingMode.None;   // Kantenglaettung der vorigen Zelle aus, sonst bekommen Zellen dunkle Raender
                 if (e.RowIndex == -1 && e.ColumnIndex >= 0)
                 {
                     using (var b = new SolidBrush(Design.Zart)) e.Graphics.FillRectangle(b, e.CellBounds);
@@ -91,6 +92,7 @@ namespace DruckManager
                 }
                 else if (t.Columns[e.ColumnIndex] is DataGridViewComboBoxColumn) Design.AuswahlZelle(e);
                 else e.Paint(e.ClipBounds, DataGridViewPaintParts.All & ~(DataGridViewPaintParts.Border | DataGridViewPaintParts.Focus));
+                e.Graphics.SmoothingMode = SmoothingMode.None;
                 using (var p = new Pen(Design.Rand)) e.Graphics.DrawLine(p, e.CellBounds.Left, e.CellBounds.Bottom - 1, e.CellBounds.Right, e.CellBounds.Bottom - 1);
                 e.Handled = true;
             };
